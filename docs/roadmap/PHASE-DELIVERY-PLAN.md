@@ -30,7 +30,7 @@ Exit: accepted foundation remains authoritative. Reopen only where new evidence 
 
 ## Phase 1 — Repository and technical foundation
 
-**Status: AUTHORISED; implementation not yet verified**
+**Status: ACCEPTED**
 
 Objective: establish a reproducible .NET 10 / PostgreSQL 18 development foundation without implementing transaction business behaviour.
 
@@ -65,7 +65,19 @@ Verification:
 - No secrets are tracked.
 - A clean checkout can follow the documented setup.
 
+**Exit evidence and accepted commit:**
+- Restore and build succeeded with zero warnings and errors.
+- PostgreSQL 18.7 Compose service became healthy.
+- DbUp applied the technical migration safely and repeated execution was a no-op.
+- Six unit tests and seven integration tests passed, for thirteen total.
+- Liveness and database-readiness behavior was verified.
+- README setup and operating instructions were completed.
+- Product Owner pre-commit audit was completed and Phase 1 was formally accepted.
+- Accepted commit: `15d48b060c455e49765fd6a2d4bbf993adada953`
+
 ## Phase 2 — Transaction ingestion and provenance
+
+**Status: ACTIVE — DESIGN AND SPECIFICATION**
 
 **Entry:** Phase 1 accepted; detailed source and batch contract approved.
 

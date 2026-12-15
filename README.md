@@ -1,6 +1,6 @@
 # AtlasBank — Distributed Data Platform
 
-**Status:** Phase 0 accepted; Phase 1 implementation assembled and under verification
+**Status:** Phase 0 ACCEPTED; Phase 1 ACCEPTED - technical foundation; Phase 2 IN PROGRESS - design and specification
 **Project type:** Synthetic financial data engineering portfolio system  
 **Primary specialisation:** Data Engineering
 
@@ -316,9 +316,9 @@ PostgreSQL is configured to bind host port `5433` on `127.0.0.1`. If `5433` is o
 
 ## Current implementation status
 
-Phase 0 is accepted. The Phase 1 implementation has been assembled, and Phase 1 technical verification has been performed, including a successful build, PostgreSQL database checks, migration checks and automated unit/integration test checks.
+Phase 0 is ACCEPTED. Phase 1 is ACCEPTED as the technical foundation. Phase 2 is IN PROGRESS for design and specification only.
 
-Phase 1 remains subject to Product Owner review and formal acceptance. Later phases remain subject to their own authorisation gates. This README describes the verified Phase 1 technical foundation, not a production system or a later-phase implementation.
+Transaction ingestion and later-phase business functionality have not been implemented. Formal acceptance and implementation of later phases remain subject to their own authorisation gates.
 
 ## Documentation map
 
@@ -340,7 +340,7 @@ Phase 1 remains subject to Product Owner review and formal acceptance. Later pha
 
 ## Project status
 
-Phase 0 is accepted. The Phase 1 implementation has been assembled and technical verification has been performed. Final Phase 1 acceptance remains with the Product Owner. Later phases are not implemented unless their own authorisation and verification gates are satisfied.
+Phase 0 is ACCEPTED. Phase 1 is ACCEPTED as the technical foundation. Phase 2 is IN PROGRESS - design and specification. Transaction ingestion has not yet been implemented.
 
 See [docs/IMPLEMENTATION_ROADMAP.md](docs/IMPLEMENTATION_ROADMAP.md) for milestone status and [the detailed phase delivery plan](docs/roadmap/PHASE-DELIVERY-PLAN.md) for the complete Phase 0–8 execution baseline.
 
