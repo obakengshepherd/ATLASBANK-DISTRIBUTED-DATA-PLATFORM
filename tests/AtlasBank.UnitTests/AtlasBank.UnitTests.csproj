@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Unit tests: no PostgreSQL, no Docker, no network. -->
+  <PropertyGroup>
+    <!-- xUnit v3 test projects are executables. -->
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\AtlasBank.Domain\AtlasBank.Domain.csproj" />
+    <ProjectReference Include="..\..\src\AtlasBank.Application\AtlasBank.Application.csproj" />
+    <!-- Referenced only so the dependency-boundary test can inspect the Infrastructure assembly; nothing here connects to a database. -->
+    <ProjectReference Include="..\..\src\AtlasBank.Infrastructure\AtlasBank.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.runner.visualstudio">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+</Project>

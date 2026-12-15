@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Domain: no project, package or framework dependency on Application, Infrastructure, Api or ASP.NET Core. -->
+
+</Project>

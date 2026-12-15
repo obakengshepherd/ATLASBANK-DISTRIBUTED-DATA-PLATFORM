@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!-- Api: HTTP boundary and composition root. References Application and Infrastructure. -->
+  <PropertyGroup>
+    <!-- Shared with tests/AtlasBank.IntegrationTests so one "dotnet user-secrets set" serves both. Not a secret. -->
+    <UserSecretsId>7c1f5e0a-3b9d-4f62-a8e4-5d2b6c9a1e37</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AtlasBank.Application\AtlasBank.Application.csproj" />
+    <ProjectReference Include="..\AtlasBank.Infrastructure\AtlasBank.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

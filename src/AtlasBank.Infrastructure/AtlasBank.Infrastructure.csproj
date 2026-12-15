@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Infrastructure: implements Application abstractions and owns Npgsql, Dapper and DbUp. -->
+  <ItemGroup>
+    <ProjectReference Include="..\AtlasBank.Application\AtlasBank.Application.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Npgsql" />
+    <PackageReference Include="Dapper" />
+    <PackageReference Include="dbup-postgresql" />
+    <PackageReference Include="Microsoft.Extensions.Configuration.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+  </ItemGroup>
+
+  <!--
+    The SQL migration scripts stay as ordinary repository files under database/migrations/ and are embedded
+    into this assembly at build time, so migrations run identically from the API and from the test host
+    regardless of the working directory. The logical name becomes the script name recorded in the DbUp journal.
+  -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\database\migrations\*.sql"
+                      LogicalName="AtlasBank.Migrations.%(Filename)%(Extension)"
+                      Link="Migrations\%(Filename)%(Extension)" />
+  </ItemGroup>
+
+</Project>

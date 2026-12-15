@@ -1,0 +1,21 @@
+<Project>
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Deterministic>true</Deterministic>
+    <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
+
+    <!-- Warnings are errors so that drift is caught immediately. -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <!--
+      NuGet vulnerability-audit advisories (NU1901-NU1904) stay visible as warnings but do not fail the build:
+      advisories are published continuously, so an unchanged commit could otherwise stop building without any code change.
+      They must still be reviewed and resolved by deliberately updating the pinned versions in Directory.Packages.props.
+    -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1901;NU1902;NU1903;NU1904</WarningsNotAsErrors>
+    <NuGetAudit>true</NuGetAudit>
+  </PropertyGroup>
+
+</Project>

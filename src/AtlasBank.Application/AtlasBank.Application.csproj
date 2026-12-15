@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Application: may reference Domain only. No ASP.NET Core and no concrete database dependency. -->
+  <ItemGroup>
+    <ProjectReference Include="..\AtlasBank.Domain\AtlasBank.Domain.csproj" />
+  </ItemGroup>
+
+</Project>

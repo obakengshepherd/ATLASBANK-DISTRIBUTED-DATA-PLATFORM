@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!--
+    Integration tests: exercise the real PostgreSQL service started by docker-compose.yml.
+    The Web SDK is used because Microsoft.AspNetCore.Mvc.Testing requires it to locate the application under test.
+  -->
+  <PropertyGroup>
+    <!-- xUnit v3 test projects are executables. -->
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <!-- Same id as src/AtlasBank.Api so one "dotnet user-secrets set" serves the API and these tests. Not a secret. -->
+    <UserSecretsId>7c1f5e0a-3b9d-4f62-a8e4-5d2b6c9a1e37</UserSecretsId>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\AtlasBank.Api\AtlasBank.Api.csproj" />
+    <ProjectReference Include="..\..\src\AtlasBank.Infrastructure\AtlasBank.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Npgsql" />
+    <PackageReference Include="Dapper" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.runner.visualstudio">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,29 @@
+# Local development PostgreSQL for AtlasBank (ATB-P1-FOUNDATION-001).
+# Local-only: not a production deployment definition.
+#
+# Credentials come from a local, untracked ".env" file (copy ".env.example" to ".env").
+name: atlasbank
+
+services:
+  postgres:
+    image: postgres:18.7
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-atlasbank}
+      POSTGRES_USER: ${POSTGRES_USER:-atlasbank}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (copy .env.example to .env)}
+    ports:
+      # Bound to the loopback interface only; not reachable from other machines.
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5433}:5432"
+    volumes:
+      # PostgreSQL 18+ images keep data under /var/lib/postgresql/<major>/..., so the volume mounts at the parent path.
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      # -h 127.0.0.1 forces a TCP check, so the container is not reported healthy while the temporary init server is running.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 5432 -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 10s
+
+volumes:
+  pgdata:
