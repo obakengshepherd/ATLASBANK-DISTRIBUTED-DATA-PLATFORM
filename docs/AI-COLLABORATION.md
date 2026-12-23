@@ -173,9 +173,10 @@ AtlasBank is a synthetic financial data engineering portfolio system, not a real
 ## 10. Current project-specific workflow state
 
 - Phase 0 foundation: ACCEPTED.
-- Phase 1 technical foundation: APPROVED; implementation pending.
-- Application code, database schema, API, and deployment infrastructure: NOT STARTED.
-- A bounded Phase 1 implementation assignment may be issued under the 27 November Engineering Activation Directive.
+- Phase 1 technical foundation: ACCEPTED — IMPLEMENTED, VERIFIED AND FORMALLY ACCEPTED by the Product Owner.
+- Phase 1 application foundation, technical migration journal, local PostgreSQL setup, diagnostics, and test wiring: IMPLEMENTED and VERIFIED.
+- Phase 2 — Transaction Ingestion: ACTIVE — DESIGN AND SPECIFICATION; Product Owner decisions D1–D8 are approved.
+- Phase 2 business schema, ingestion endpoints, raw-payload persistence, and related tests: NOT STARTED; implementation is prohibited until the design is frozen and the Product Owner explicitly authorises the implementation handoff.
 - No branch-based work is authorised by default.
 
 This agreement supersedes any conflicting earlier AI collaboration or handoff procedure while preserving valid project requirements, architecture direction, and historical repository records.

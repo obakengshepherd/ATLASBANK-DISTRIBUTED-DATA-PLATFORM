@@ -77,35 +77,66 @@ Verification:
 
 ## Phase 2 — Transaction ingestion and provenance
 
-**Status: ACTIVE — DESIGN AND SPECIFICATION**
+**Status: DESIGN DECISIONS APPROVED — DESIGN FREEZE PENDING; IMPLEMENTATION NOT STARTED**
 
-**Entry:** Phase 1 accepted; detailed source and batch contract approved.
+**Entry:** Phase 1 technical foundation formally accepted. Product Owner decisions D1–D8 approved on 23 December 2026.
 
-Objective: receive synthetic source submissions and preserve exactly what arrived and its context.
+Objective: receive synthetic source submissions and preserve exactly what arrived and its context. The authoritative contract is `docs/engineering/ATB-P2-INGESTION-DESIGN-001.md`.
 
-Design decisions to close before implementation:
-- Source registration and source namespace semantics.
-- Batch identity and request identity.
-- Payload format/version and request size limits.
-- Whether a batch is all-or-nothing or supports partial receipt; do not infer transaction acceptance from batch receipt.
-- Raw payload representation, canonical encoding/hash needs, retention assumptions, and safe inspection access.
-- Transport-level malformed request handling versus domain validation (Phase 3).
+### Approved design baseline
 
-Deliverables:
-- Source system model and source configuration contract.
+- **D1 — Source registration:** controlled seed/configuration registration; no public registration API.
+- **D2 — Receipt atomicity:** batch metadata and every raw record are persisted in one transaction, or none are.
+- **D3 — Repeat behaviour:** same source and source batch UUID with byte-identical complete request returns the original receipt; changed bytes return 409 without overwrite.
+- **D4 — Raw preservation:** retain complete original UTF-8 request bytes and exact bytes for each individual record; SHA-256 fingerprints for both.
+- **D5 — Limits:** UTF-8 JSON, 1 MiB maximum request, 500 records maximum, nesting depth 32, non-empty records.
+- **D6 — Execution:** synchronous transport validation and synchronous database receipt; no background worker.
+- **D7 — Security:** source code is a namespace identifier, not authentication; local-only exposure until a separate security decision.
+- **D8 — Retention:** indefinite retention in the local synthetic development database until explicit local database reset; no automatic expiry or deletion API.
+
+### Approved identity and API contract
+
+- Source identity is represented by a registered source system.
+- Source batch identity is a source-generated UUID; AtlasBank assigns its own ingestion batch UUID.
+- Unique key: `(source_system_id, source_batch_id)`.
+- Submit: `POST /api/v1/sources/{sourceCode}/batches`.
+- Receipt: `GET /api/v1/ingestion/batches/{ingestionBatchId}`.
+- Raw record: `GET /api/v1/ingestion/batches/{ingestionBatchId}/records/{recordOrdinal}`.
+- New receipt: 201; identical repeat: 200 with original receipt; conflicting reuse: 409.
+- Receipt status is `RECEIVED` only. It is not validation, acceptance, authorisation, settlement or reconciliation.
+- Transaction-level identity/idempotency and domain validation remain out of scope.
+
+### Deliverables
+
+- Source system model and controlled source configuration.
 - Batch submission API contract and request/response examples.
-- Raw record capture with source, batch, receipt timestamp, and payload provenance.
-- Receipt-level status and traceability queries.
-- Deterministic synthetic source fixtures and sample batches.
-- Database design/migrations for source, batch, and raw intake records, after design approval.
+- Physical design for source, batch and raw intake records, after design freeze.
+- Atomic persistence and concurrent duplicate handling.
+- Raw batch and record byte preservation, fingerprints and receipt traceability.
+- Receipt and raw-record retrieval contracts, restricted to local synthetic development.
+- Deterministic synthetic fixtures and sample requests.
+- Tests for limits, malformed input, exact-byte preservation, duplicate/concurrent submissions, conflicting reuse, source status and rollback.
 
-Verification:
-- Valid transport requests create traceable receipt records.
-- Each raw record is associated with exactly one source and batch.
-- Original submitted content is retrievable or inspectable according to the approved access policy.
-- Malformed transport input produces stable, documented errors.
-- Batch receipt is never presented as successful transaction processing.
-- Repeated batch submissions have explicitly defined behaviour.
+### Error contract
+
+Use stable ProblemDetails-style errors with a stable error code and correlation ID. Never return or log full raw payloads. Expected transport outcomes include 400 invalid request/unsupported schema version, 404 unknown source, 409 inactive source or conflicting batch identity, 413 oversized request, 415 unsupported media type, and 503 ingestion unavailable.
+
+### Verification and exit criteria
+
+- Only registered active sources can submit.
+- Source/batch identity is unique and protected by a PostgreSQL constraint.
+- Valid receipt persists one batch and exactly its associated raw records atomically.
+- Original request and individual record bytes can be retrieved exactly.
+- SHA-256 fingerprints and receipt metadata are traceable.
+- Malformed and oversized requests produce stable documented errors.
+- Concurrent identical submissions produce one receipt; conflicting reuse never overwrites.
+- Injected persistence failure leaves no partial receipt.
+- Receipt is never represented as transaction validation or acceptance.
+- Product Owner reviews actual implementation/test evidence and formally accepts Phase 2.
+
+### Implementation gate
+
+Design decisions D1–D8 are approved, but the design is not yet frozen. No Phase 2 business schema, migrations, API endpoints, implementation or tests are authorised until the complete specification has passed the independent design review, the Product Owner has approved design freeze, and a separate bounded implementation handoff has been explicitly authorised.
 
 ## Phase 3 — Validation and normalisation
 

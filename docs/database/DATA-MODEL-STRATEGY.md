@@ -70,10 +70,13 @@ Indexes must be derived from approved access patterns and measured queries. Like
 
 All data is synthetic. Nevertheless:
 - Avoid placing secrets or real personal/financial data in fixtures.
-- Restrict raw-payload inspection to the intended local/demo access surface.
-- Define retention, redaction, and deletion semantics before implementation of operational deletion or export.
+- Restrict raw-payload inspection to the approved local-only development surface.
+- **Phase 2 retention decision (D8 — ACCEPTED):** retain complete raw batch payloads, individual raw-record payloads, SHA-256 fingerprints and receipt metadata indefinitely in the local development database until an explicit local database reset.
+- No automatic payload expiry, scheduled cleanup, background deletion process or API deletion endpoint is permitted in Phase 2.
+- Ordinary application activity and routine verification must preserve the PostgreSQL persistent volume; database reset is an explicit developer operation.
+- Before any use beyond local synthetic development, retention must be reviewed against the intended environment, applicable obligations, security requirements and data-management rules. D8 is not approval for indefinite retention of real customer or production financial data.
 - Logs should carry identifiers and safe diagnostic fields, not indiscriminately duplicate full payloads.
-- Preserve enough synthetic provenance and decision evidence to reproduce the demonstration.
+- Preserve synthetic provenance and decision evidence to reproduce the demonstration.
 
 ## 8. Phase ownership
 

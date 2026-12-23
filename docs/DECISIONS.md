@@ -2,7 +2,7 @@
 
 **Status:** Active decision record  
 **Authority:** Product Owner  
-**Last updated:** 2026-11-27
+**Last updated:** 2026-12-23
 
 This register distinguishes accepted project decisions, accepted initial directions, proposals awaiting approval, and deferred choices. A proposal must not be treated as approved merely because it appears in an architecture document.
 
@@ -39,15 +39,12 @@ This register distinguishes accepted project decisions, accepted initial directi
 ## Open technical decisions
 
 The following remain open for the phases that implement them:
-- Source transaction identity and content-equivalence rules.
-- Idempotency key and uniqueness scope.
-- Concurrency and atomic persistence strategy.
-- Batch partial-acceptance policy.
-- Monetary precision/scale and rounding policy.
-- Failure classification, retry boundaries, and recovery.
-- Reconciliation matching, tolerances, and control-total policy.
-- Authentication/authorisation scope for operational endpoints beyond basic health/readiness.
-- Retention and deletion policy.
+- Transaction-level identity, idempotency key scope, and conflict handling (Phase 4).
+- Monetary precision/scale and rounding policy (Phase 3/4 as appropriate).
+- Failure classification, retry boundaries, and recovery (Phase 5).
+- Reconciliation matching, tolerances, and control-total policy (Phase 6).
+- KPI definitions, currency-aware reporting and time semantics (Phase 7).
+- Authentication/authorisation for any environment beyond local synthetic development.
 
 Routine package patch versions must be pinned by the implementation and kept within the approved .NET 10/PostgreSQL 18 baseline; this is not a new Product Owner decision.
 
@@ -90,3 +87,36 @@ The Product Owner's Engineering Activation & Workflow Directive of 27 November 2
 ### Decisions deliberately left for later phases
 
 Source identity details, content-equivalence/fingerprinting, batch partial-acceptance policy, monetary precision/scale policy, correction/reversal semantics, conflict resolution, retry classification, lifecycle state machine, reconciliation keys/tolerances, and operational authentication remain open. They must be resolved before the phase that implements them; they do not block the technical foundation.
+
+
+## Phase 2 transaction-ingestion decisions — 2026-12-23
+
+The Product Owner explicitly approved the following decisions for `ATB-P2-INGESTION-DESIGN-001`. These decisions close Phase 2 design questions but do not, by themselves, authorise implementation. The specification must be frozen and implementation separately authorised.
+
+| ID | Decision | Status | Approved position |
+|---|---|---|---|
+| AB-P2-D1 | Source registration | ACCEPTED | Controlled registration through seed/configuration; no public registration API. |
+| AB-P2-D2 | Batch receipt atomicity | ACCEPTED | Entire batch receipt and its raw records persist together or none persist. |
+| AB-P2-D3 | Repeated batch submission | ACCEPTED | Same source + source batch ID + identical complete request bytes returns the original receipt; changed bytes return 409 and never overwrite. |
+| AB-P2-D4 | Raw evidence preservation | ACCEPTED | Preserve complete original request bytes and each individual record's exact bytes; store SHA-256 fingerprints. |
+| AB-P2-D5 | Transport limits | ACCEPTED | UTF-8 JSON; maximum request 1 MiB; maximum 500 records; maximum nesting depth 32; reject empty batches. |
+| AB-P2-D6 | Processing boundary | ACCEPTED | Synchronous transport checks and database receipt; no background processing worker. |
+| AB-P2-D7 | Authentication boundary | ACCEPTED | Source code identifies a namespace but is not a credential; intake is local-only pending a separate security decision. |
+| AB-P2-D8 | Raw payload retention | ACCEPTED | Indefinite retention in the local development database until explicit local database reset; no automatic expiry, scheduled deletion or deletion API. Reassess before use beyond local synthetic development. |
+
+### Approved Phase 2 identity and API contract
+
+- AtlasBank generates `ingestion_batch_id`; the source supplies `sourceBatchId` as a UUID.
+- The unique batch identity is `(source_system_id, source_batch_id)`.
+- Submit: `POST /api/v1/sources/{sourceCode}/batches`.
+- Receipt lookup: `GET /api/v1/ingestion/batches/{ingestionBatchId}`.
+- Raw-record lookup: `GET /api/v1/ingestion/batches/{ingestionBatchId}/records/{recordOrdinal}`.
+- New receipt returns 201; identical repeat returns 200 with the original receipt; conflicting reuse returns 409.
+- Exact byte equality defines an identical repeat. Semantic JSON equivalence is not sufficient.
+- PostgreSQL uniqueness is authoritative for concurrent requests; after a uniqueness race, load the winning receipt and compare original bytes.
+- Raw record bytes must be extracted from the original UTF-8 request using token byte offsets; do not parse and re-serialise to manufacture preserved evidence.
+- Batch receipt status is `RECEIVED` only. It never represents validation or successful transaction processing.
+
+### Approved retention boundary
+
+Raw batch payloads, raw record payloads, fingerprints and receipt metadata remain in the local synthetic development database until an explicit local database reset. No automatic cleanup, retention expiry, background deletion or API deletion is permitted. Ordinary application activity must preserve the existing PostgreSQL persistent volume. This is not approval for indefinite retention of real customer or production financial data.

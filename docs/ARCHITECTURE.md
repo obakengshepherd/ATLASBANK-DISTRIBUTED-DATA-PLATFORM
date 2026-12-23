@@ -1,6 +1,6 @@
 # Architecture
 
-**Status:** Phase 0 foundation accepted; Phase 1 technical foundation baseline approved by the Product Owner on 27 November 2026. Implementation remains pending.
+**Status:** Phase 0 foundation ACCEPTED. Phase 1 technical foundation IMPLEMENTED, VERIFIED and FORMALLY ACCEPTED by the Product Owner. Phase 2 Transaction Ingestion is ACTIVE — DESIGN AND SPECIFICATION; implementation has not started.
 
 ## 1. Architectural drivers
 
@@ -172,17 +172,16 @@ The Product Owner's 27 November 2026 directive authorises Phase 1 under the appr
 
 ## 13. Open architecture decisions
 
-The following decisions are intentionally deferred until the phase that requires them:
+The following remain deferred to their relevant later phases:
 
-- Source identity and content-equivalence contract; idempotency key and uniqueness scope.
-- Batch submission contract and partial-acceptance policy.
-- Synchronous versus asynchronous processing boundary.
-- Concurrency and atomic persistence strategy.
-- Authentication and authorisation beyond the local health/readiness surface.
-- Operational logging and metrics beyond the foundation diagnostics.
-- Retention and deletion policy.
+- Transaction-level identity, idempotency, and conflict semantics (Phase 4).
+- Domain validation and normalisation rules (Phase 3).
+- Processing lifecycle, retry classification, and recovery (Phase 5).
+- Reconciliation matching, tolerances, and control totals (Phase 6).
+- KPI definitions and reporting semantics (Phase 7).
+- Authentication and authorisation beyond the approved local-only Phase 2 boundary, before any exposure beyond local synthetic development.
 
-Migration tooling, project boundaries, local PostgreSQL, test framework, and the Phase 1 configuration/diagnostic baseline are approved in docs/DECISIONS.md.
+Phase 2 source registration, batch identity, receipt atomicity, raw-byte preservation, request limits, local-only exposure, and raw-payload retention are resolved by the approved Phase 2 design decisions in docs/DECISIONS.md and the authoritative specification.
 
 
 ## 14. Approved technical foundation baseline — 27 November 2026
@@ -222,3 +221,14 @@ The precise project references, package versions, connection setup, migration ru
 The foundation must not create transaction-processing business tables or implement transaction ingestion, validation policies, idempotency, batch acceptance rules, lifecycle state transitions, retry behaviour, reconciliation, or reporting. A minimal technical schema and migration journal are permitted solely to verify migration execution. No broker, microservices, cloud, Kubernetes, Redis, EF Core, Testcontainers, or production deployment is included.
 
 The approved baseline does not close later-phase domain decisions. Those remain governed by the requirements, domain model, and decision register.
+
+
+## 15. Phase 2 transaction-ingestion design baseline
+
+The Product Owner has approved the eight Phase 2 design decisions (D1–D8). Their detailed contract is maintained in `docs/engineering/ATB-P2-INGESTION-DESIGN-001.md`.
+
+The approved design establishes controlled source registration; source-scoped batch identity; atomic receipt; exact byte-based repeat detection; preservation of the complete request and each raw record with SHA-256 fingerprints; UTF-8 JSON limits of 1 MiB, 500 records and nesting depth 32; synchronous receipt; and local-only access without treating a source code as authentication.
+
+Receipt status means only that the submission was received and preserved. It does not mean that any transaction was validated, accepted, authorised, settled or reconciled. Phase 2 does not implement transaction-level identity or idempotency.
+
+No Phase 2 business schema, endpoint, or implementation may be created until the specification is frozen and the Product Owner explicitly authorises implementation.
