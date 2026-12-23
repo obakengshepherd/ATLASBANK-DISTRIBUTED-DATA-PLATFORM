@@ -1,6 +1,6 @@
 # AI Handoff — AtlasBank
 
-**Last updated:** 2026-12-23  
+**Last updated:** 2026-12-24  
 **Maintainer:** ChatGPT — Primary AI  
 **Repository:** https://github.com/obakengshepherd/ATLASBANK-DISTRIBUTED-DATA-PLATFORM  
 **Branch:** `main`
@@ -15,7 +15,7 @@ This is the living coordination record. It reports verified repository state, ac
 | Current baseline before this documentation synchronisation | `3073cbf9072e712c3d1f61fb31198bdc99299c07` | GitHub main at start of this work |
 | Phase 0 — Foundation and domain design | ACCEPTED | Product Owner acceptance recorded in project documentation |
 | Phase 1 — Repository and technical foundation | ACCEPTED — IMPLEMENTED AND VERIFIED | Product Owner formally accepted all 13 Phase 1 acceptance criteria |
-| Phase 2 — Transaction Ingestion | IN PROGRESS — DESIGN AND SPECIFICATION | D1–D8 approved; final specification and independent review/design-freeze gate remain |
+| Phase 2 — Transaction Ingestion | IN PROGRESS — DESIGN AND SPECIFICATION | D1–D8 and PD-1 approved; targeted independent confirmation and design-freeze gate remain |
 | Phase 2 implementation | NOT STARTED / NOT AUTHORISED | No Phase 2 business schema, ingestion endpoint or raw-ingestion implementation is approved yet |
 
 ## 2. Phase 1 accepted technical baseline
@@ -44,7 +44,7 @@ This is the living coordination record. It reports verified repository state, ac
 - Product Owner audit accepted P1-AC-01 through P1-AC-13.
 - Phase 1 was formally accepted and closed.
 
-The Phase 1 acceptance commit was `15d48b060c455e49765fd6a2d4bbf993adada953`. The subsequent project synchronisation baseline was `3073cbf9072e712c3d1f61fb31198bdc99299c07`.
+The Phase 1 acceptance commit was `15d48b060c455e49765fd6a2d4bbf993adada953`. The subsequent design-review baseline was `b721b45b9ab50da0f0ad51744f44796935089d80`.
 
 ## 4. Phase 2 objective and scope
 
@@ -112,20 +112,22 @@ Raw batch and raw-record payloads, fingerprints and receipt metadata are retaine
 - Mandatory return/alignment checkpoint after specialist work and local assembly, before the next assignment.
 - No claim of implementation or test success without actual evidence.
 
-## 8. Current design-review gate
+## 8. Independent design review received
 
-**Task:** `ATB-P2-DESIGN-REVIEW-001`  
-**Recipient:** Claude — Specialist AI  
-**Role:** Independent, read-only review of the complete Phase 2 specification and proposed implementation boundaries.
+**Task:** ATB-P2-DESIGN-REVIEW-001  
+**Reviewer:** Claude — Specialist AI  
+**Reviewed baseline:** b721b45b9ab50da0f0ad51744f44796935089d80  
+**Verdict:** NOT READY — three documentation blockers; D1–D8 remain coherent and do not need reopening.
 
-Review findings must be classified:
-- **NON-BLOCKING** — record and proceed within approved design.
-- **BLOCKING** — stop affected work and identify exact issue and resolution.
-- **PRODUCT OWNER DECISION** — escalate only a genuinely material decision.
+Blocking findings:
+- B-1 — Retrieval ambiguity: resolved by Product Owner decision AB-P2-PD-1, Option A. No full-request HTTP endpoint; integration tests compare database raw_payload directly with submitted bytes.
+- B-2 — Byte-level evidence: strict UTF-8, BOM, JSON root, duplicate envelope property, record byte interval, UUID, timestamp and exact limit rules are now documented for targeted confirmation.
+- B-3 — Data dictionary/migration plan: proposed physical dictionary, constraints, migration ordering, seed strategy and PostgreSQL 18.7 verification gate are documented for targeted confirmation.
 
-Claude must not edit files or implement code during this review. If no blocker remains, the Product Owner/ChatGPT alignment checkpoint follows and the specification is presented to the Product Owner for explicit design-freeze approval.
+Non-blocking N-1 through N-10 have been incorporated where appropriate, including exact boundary tests, error precedence, READ COMMITTED concurrency, privacy-safe errors, layer responsibilities, local-only enforcement, acceptance evidence and explicit reset documentation. Optional database immutability triggers have not been silently adopted.
 
 ## 9. Next authorised action
 
-Complete and synchronise the Phase 2 design documentation, then issue the read-only independent design-review handoff. Phase 2 implementation remains **NOT STARTED and NOT AUTHORISED** until design freeze and a separate explicit Product Owner implementation authorisation.
+Issue Claude a targeted, read-only confirmation against the updated review-resolution sections and exact latest main commit. Ask only whether B-1, B-2 and B-3 are resolved and whether any remaining blocker or material Product Owner decision exists. This is not a full re-review.
 
+After targeted confirmation, ChatGPT performs the alignment checkpoint and presents the final specification for explicit Product Owner design-freeze approval. Phase 2 implementation remains NOT STARTED and NOT AUTHORISED until design freeze and separate explicit Product Owner implementation authorisation.

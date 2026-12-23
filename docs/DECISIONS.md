@@ -120,3 +120,11 @@ The Product Owner explicitly approved the following decisions for `ATB-P2-INGEST
 ### Approved retention boundary
 
 Raw batch payloads, raw record payloads, fingerprints and receipt metadata remain in the local synthetic development database until an explicit local database reset. No automatic cleanup, retention expiry, background deletion or API deletion is permitted. Ordinary application activity must preserve the existing PostgreSQL persistent volume. This is not approval for indefinite retention of real customer or production financial data.
+
+### PD-1 — Complete original request verification boundary — 2026-12-24
+
+| ID | Decision | Status | Approved position |
+|---|---|---|---|
+| AB-P2-PD-1 | Complete original request retrieval | ACCEPTED — OPTION A | No fourth HTTP endpoint. Preserve the complete request in ingest.ingestion_batch.raw_payload and verify byte-for-byte through direct SQL inspection in isolated integration tests. Keep the agreed three-endpoint API; raw-record GET returns exact individual record bytes only. |
+
+This resolves the independent review's retrieval ambiguity. It does not reopen D1–D8 or authorise implementation.

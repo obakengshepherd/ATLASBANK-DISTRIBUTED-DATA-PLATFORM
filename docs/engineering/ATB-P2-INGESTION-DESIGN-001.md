@@ -1,10 +1,10 @@
 # ATB-P2-INGESTION-DESIGN-001 — Phase 2 Transaction Ingestion Design
 
-**Status:** DRAFT — Product Owner decisions D1–D8 approved; independent review and design freeze pending  
+**Status:** DRAFT — D1–D8 and PD-1 approved; targeted independent confirmation and design freeze pending  
 **Phase:** 2 — Transaction Ingestion and Provenance  
 **Authority:** Product Owner  
 **Repository:** `obakengshepherd/ATLASBANK-DISTRIBUTED-DATA-PLATFORM`  
-**Baseline:** `3073cbf9072e712c3d1f61fb31198bdc99299c07`  
+**Review baseline:** `b721b45b9ab50da0f0ad51744f44796935089d80`  
 **Implementation status:** NOT STARTED — NOT AUTHORISED
 
 ## 1. Purpose
@@ -259,7 +259,7 @@ Required verification includes:
 - Registered active source succeeds; unknown and inactive sources are rejected.
 - Valid request produces exactly one receipt and the expected raw records.
 - Every raw record belongs to exactly one batch and source provenance is unambiguous through the batch.
-- Complete request and individual raw-record bytes are retrievable exactly.
+- Complete request bytes are verified through direct SQL inspection of ingest.ingestion_batch.raw_payload in an isolated integration-test database; individual raw-record bytes are returned exactly by the raw-record GET endpoint. There is no complete-request HTTP endpoint.
 - Fingerprints match independently calculated SHA-256 values.
 - Whitespace, property order, escaped characters, nested structures and non-ASCII UTF-8 are preserved.
 - Malformed JSON, invalid envelope, unsupported schema version/media type, empty records, depth overflow and oversized body produce stable errors.
@@ -280,7 +280,7 @@ Required verification includes:
 | P2-AC-03 | A valid new batch creates exactly one receipt. |
 | P2-AC-04 | Every raw record belongs to exactly one batch. |
 | P2-AC-05 | Source provenance is traceable through the parent batch. |
-| P2-AC-06 | Original request and individual record bytes are preserved and retrievable exactly. |
+| P2-AC-06 | Complete request bytes are verified through direct SQL inspection in integration tests; individual raw-record bytes are returned exactly by raw-record GET. No complete-request HTTP endpoint exists. |
 | P2-AC-07 | Receipt is explicitly `RECEIVED` and does not imply transaction validation/acceptance. |
 | P2-AC-08 | Malformed transport requests produce stable documented errors. |
 | P2-AC-09 | Oversized requests are safely rejected within the approved limit. |
@@ -288,7 +288,7 @@ Required verification includes:
 | P2-AC-11 | Conflicting reuse of a source/batch identity returns 409 and never overwrites. |
 | P2-AC-12 | Batch and raw-record persistence is atomic. |
 | P2-AC-13 | Receipt metadata and SHA-256 fingerprints are traceable and correct. |
-| P2-AC-14 | Synthetic fixtures are deterministic and repeatable. |
+| P2-AC-14 | Synthetic fixtures are deterministic and repeatable. |\n| P2-AC-15 | Exact 1 MiB and 500-record limits are accepted; one byte/record above is rejected. |\n| P2-AC-16 | Invalid UTF-8, BOM, duplicate envelope keys, malformed roots, UUIDs and timestamps are rejected. |\n| P2-AC-17 | Intake and raw inspection remain loopback-only despite host URL overrides. |\n| P2-AC-18 | Raw evidence has no application update/delete path; normal restarts preserve the database volume and reset is explicitly destructive. |\n| P2-AC-19 | Unexpected faults return generic 500 internal_error without exception or SQL details. |
 
 ## 16. Implementation gate and handoff boundary
 
@@ -304,3 +304,100 @@ Until that authorisation:
 - No later-phase functionality.
 
 Phase 2 progress remains 0% implementation until authorised implementation begins and evidence supports a progress change.
+
+
+## 17. Review resolution and implementation-level design detail
+
+This section records the resolution of the independent review blockers. It is design documentation only and does not authorise implementation.
+
+### 17.1 PD-1 — complete-request retrieval
+
+APPROVED — Option A. No fourth HTTP endpoint will be added. The complete original request remains in ingest.ingestion_batch.raw_payload and is verified byte-for-byte by integration tests using direct SQL against the isolated test database. The HTTP API remains the three endpoints in §6.1–§6.3. Raw-record GET returns exact individual record bytes only.
+
+### 17.2 Exact raw-record byte boundaries
+
+For each object in the top-level records array, preserve the byte interval beginning at its opening { token and ending immediately after its matching closing } token. Include internal whitespace, escapes, nested values and multibyte UTF-8; exclude whitespace before/after the object and the comma separator. Use UTF-8 byte offsets from Utf8JsonReader, never character offsets or parsed-and-reserialised JSON.
+
+Validate the entire request as well-formed UTF-8 before tokenisation and reject a BOM. Require RFC 8259 JSON: comments and trailing commas are invalid; trailing JSON whitespace is permitted and remains in the complete request bytes. Require exactly one root object. Reject trailing non-whitespace, a second root and duplicate envelope-level property names. Record-object interiors remain opaque at Phase 2; their property names are not interpreted or deduplicated.
+
+### 17.3 Exact transport boundaries
+
+- Stream and count bytes; accept 1,048,576 bytes and reject byte 1,048,577. Do not unbounded-buffer before checking.
+- Configure Kestrel's server request-body limit above the application limit as a safety ceiling so the application counter can return stable 413 ProblemDetails. Verify with real Kestrel, including chunked transfer; TestServer alone is insufficient.
+- Accept 1–500 record objects; reject zero and 501.
+- MaxDepth 32 counts the root envelope object as depth 1.
+- UUID values must use canonical hyphenated 8-4-4-4-12 hexadecimal form; reject braces, whitespace and unhyphenated forms.
+- schemaVersion must exactly equal the string 1.0.
+- submittedAt must be an ISO-8601 date-time with explicit Z or numeric +/-hh:mm offset. Reject date-only and offset-less timestamps.
+- Unknown top-level envelope properties are tolerated, ignored by the Phase 2 parser and retained in the complete original request bytes.
+
+### 17.4 HTTP retrieval and error contracts
+
+Receipt GET returns the receipt metadata: ingestionBatchId, sourceCode, sourceBatchId, schemaVersion, submittedAt, receivedAt, recordCount and receiptStatus. receiptStatus is always RECEIVED. Raw-record GET returns stored bytes unchanged with Content-Type application/json and X-Payload-SHA256 containing 64 lowercase hexadecimal characters. Do not add a newline or reserialise the body.
+
+Retrieval errors: malformed GUID or ordinal route value is 400 invalid_request; absent batch is 404 batch_not_found; absent ordinal within an existing batch is 404 record_not_found.
+
+POST error precedence: (1) loopback-only route guard; (2) media type/charset 415; (3) streamed size 413; (4) source lookup 404/409; (5) UTF-8/JSON/envelope 400; (6) changed bytes for an existing batch identity 409; (7) persistence unavailable 503; (8) unexpected fault 500 internal_error. Inactive source is rejected before repeat comparison, including an otherwise byte-identical repeat. Correlation response header is X-Correlation-ID. Accept a supplied value only if 1–64 ASCII characters match [A-Za-z0-9._-]; otherwise generate a server UUID. Never return exception messages, stack traces, SQL text, parameter values, PostgresException.Detail or connection details. Npgsql parameter logging remains disabled.
+
+### 17.5 Proposed Phase 2 data dictionary
+
+UUID primary keys are generated by the application; no PostgreSQL UUID extension is required. Timestamp columns use TIMESTAMPTZ and application timestamps are UTC.
+
+ref.source_system:
+- source_system_id UUID NOT NULL PRIMARY KEY, application-supplied.
+- source_code VARCHAR(64) NOT NULL UNIQUE; CHECK regex ^[a-z0-9][a-z0-9_-]{0,63}$; exact-match routing with no case folding or trimming.
+- display_name VARCHAR(128) NOT NULL.
+- status VARCHAR(8) NOT NULL; CHECK ACTIVE or INACTIVE.
+- created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP.
+
+ingest.ingestion_batch:
+- ingestion_batch_id UUID NOT NULL PRIMARY KEY, application-supplied.
+- source_system_id UUID NOT NULL REFERENCES ref.source_system ON DELETE RESTRICT.
+- source_batch_id UUID NOT NULL, source-provided.
+- schema_version VARCHAR(32) NOT NULL; exact supported value 1.0 in Phase 2.
+- submitted_at TIMESTAMPTZ NOT NULL.
+- received_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP.
+- record_count INTEGER NOT NULL CHECK BETWEEN 1 AND 500.
+- receipt_status VARCHAR(8) NOT NULL DEFAULT RECEIVED CHECK equals RECEIVED.
+- raw_payload BYTEA NOT NULL; complete original request.
+- payload_sha256 BYTEA NOT NULL; exactly 32 bytes and CHECK equals SHA-256(raw_payload).
+- UNIQUE(source_system_id, source_batch_id).
+
+ingest.raw_record:
+- raw_record_id UUID NOT NULL PRIMARY KEY, application-supplied.
+- ingestion_batch_id UUID NOT NULL REFERENCES ingest.ingestion_batch ON DELETE RESTRICT.
+- record_ordinal INTEGER NOT NULL CHECK BETWEEN 0 AND 499; zero-based.
+- raw_payload BYTEA NOT NULL; exact record-object byte interval.
+- payload_sha256 BYTEA NOT NULL; exactly 32 bytes and CHECK equals SHA-256(raw_payload).
+- UNIQUE(ingestion_batch_id, record_ordinal).
+
+Only primary-key and the two unique-constraint indexes are proposed. Do not add speculative indexes. Foreign keys use RESTRICT, never CASCADE. There is no source or batch deletion API. Application persistence exposes no update/delete operation for raw evidence. Database immutability triggers are not included unless targeted review identifies a concrete need and the Product Owner approves them.
+
+The SHA-256 CHECK expression must be verified on the pinned PostgreSQL 18.7 image before design freeze. Claude's experiment used PostgreSQL 16.16 only. If PostgreSQL 18.7 behaves differently, stop and report the exact error and compatible alternative; do not silently weaken the integrity requirement.
+
+### 17.6 Migration and seed plan
+
+- Preserve 0001_foundation_technical_probe.sql unchanged.
+- Add ordered DbUp migration 0002_phase2_ingestion.sql after 0001.
+- Create schemas ref and ingest if absent. Do not alter atlasbank_system or public.schema_versions.
+- Create the three tables and all primary, unique, foreign-key and CHECK constraints in §17.5.
+- Seed one deterministic local synthetic source through the migration: UUID 00000000-0000-0000-0000-000000000001, source code synthetic-demo, display name Synthetic Demo Source, status ACTIVE. No public registration endpoint.
+- Tests needing other active/inactive sources create them with direct SQL in isolated test databases.
+- Confirm migration, sha256(bytea), RESTRICT, uniqueness and rollback behaviour on the repository's PostgreSQL 18.7 container before treating the plan as verified.
+
+### 17.7 Atomicity, concurrency and layer responsibilities
+
+Use READ COMMITTED. Insert the batch first with INSERT ... ON CONFLICT (source_system_id, source_batch_id) DO NOTHING RETURNING. If inserted, insert all raw records and commit once. If no row is returned, select the winning row in the same transaction, compare digest and then exact bytes. The unique constraint is the concurrency authority. A failure inserting any raw record rolls back the batch and all records.
+
+Api owns loopback route guard, media/charset checks, bounded streaming read, correlation header and ProblemDetails mapping. Application owns strict envelope parsing, byte extraction and one persistence port, using BCL System.Text.Json only. Infrastructure owns Npgsql/Dapper SQL, one explicit PostgreSQL transaction and migrations. Domain receives no new transaction model or financial validation concepts in Phase 2.
+
+### 17.8 Additional acceptance evidence
+
+- Prove exact 1,048,576/1,048,577-byte and 500/501-record boundaries through real Kestrel, including chunked requests.
+- Prove depth 32 accepted and 33 rejected; root counts as depth 1.
+- Prove invalid UTF-8, BOM, duplicate envelope keys, comments, trailing commas, multiple roots and trailing non-whitespace are rejected.
+- Prove record slices preserve whitespace, escaped characters, nested structures and multibyte UTF-8.
+- Inject a failure on the Nth raw-record insert in the isolated test DB and verify zero batch and zero records remain.
+- Prove local-only rejection using real Kestrel with a deliberate host URL override; do not rely only on TestServer.
+- Prove normal stop/start and API restart preserve the database volume. Document destructive reset in README; never run it as part of ordinary tests.
+- Prove no HTTP route retrieves the complete original request; integration tests use direct SQL only.
