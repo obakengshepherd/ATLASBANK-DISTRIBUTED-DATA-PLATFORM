@@ -15,7 +15,7 @@ This is the living coordination record. It reports verified repository state, ac
 | Current baseline before this documentation synchronisation | `3073cbf9072e712c3d1f61fb31198bdc99299c07` | GitHub main at start of this work |
 | Phase 0 — Foundation and domain design | ACCEPTED | Product Owner acceptance recorded in project documentation |
 | Phase 1 — Repository and technical foundation | ACCEPTED — IMPLEMENTED AND VERIFIED | Product Owner formally accepted all 13 Phase 1 acceptance criteria |
-| Phase 2 — Transaction Ingestion | IN PROGRESS — DESIGN AND SPECIFICATION | D1–D8 and PD-1 approved; targeted independent confirmation and design-freeze gate remain |
+| Phase 2 — Transaction Ingestion | ACCEPTED — DESIGN FROZEN | Product Owner approval recorded 2026-12-24; implementation separately gated |
 | Phase 2 implementation | NOT STARTED / NOT AUTHORISED | No Phase 2 business schema, ingestion endpoint or raw-ingestion implementation is approved yet |
 
 ## 2. Phase 1 accepted technical baseline
@@ -141,6 +141,6 @@ Claude additionally tested the proposed SQL against a conda-forge PostgreSQL 18.
 
 ## 10. Alignment checkpoint and next authorised action
 
-The targeted confirmation has been received and the two Markdown formatting defects have been corrected. The requested response, charset, loopback, validation and timestamp clarifications have been incorporated. The latest verified main commit is recorded in the repository state.
+The targeted confirmation was received with no remaining blockers. The two Markdown formatting defects and the response, charset, loopback, validation and timestamp clarifications were verified in the frozen specification. The Product Owner approved design freeze on 2026-12-24.
 
-**Next action:** Present the complete Phase 2 specification to the Product Owner for explicit design-freeze review and approval. Phase 2 implementation remains NOT STARTED and NOT AUTHORISED until the Product Owner approves design freeze and separately authorises a bounded implementation assignment.
+**Current gate:** Phase 2 design is ACCEPTED — FROZEN. Phase 2 implementation remains NOT STARTED and NOT AUTHORISED until a separate bounded implementation assignment is explicitly approved.

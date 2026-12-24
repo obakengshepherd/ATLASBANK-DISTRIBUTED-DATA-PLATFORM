@@ -1,6 +1,6 @@
 # ATB-P2-INGESTION-DESIGN-001 — Phase 2 Transaction Ingestion Design
 
-**Status:** DRAFT — D1–D8 and PD-1 approved; targeted independent confirmation and design freeze pending  
+**Status:** FROZEN — Product Owner approved 2026-12-24; implementation separately gated  
 **Phase:** 2 — Transaction Ingestion and Provenance  
 **Authority:** Product Owner  
 **Repository:** `obakengshepherd/ATLASBANK-DISTRIBUTED-DATA-PLATFORM`  
@@ -414,3 +414,10 @@ Api owns loopback route guard, media/charset checks, bounded streaming read, cor
 - Prove AC-18 with a route-table assertion that no source/batch/raw-record update or delete HTTP routes exist, and a targeted Infrastructure SQL review/test that no UPDATE or DELETE statements target ref.source_system, ingest.ingestion_batch or ingest.raw_record. Normal restart/volume-preservation evidence remains separate.
 - Prove normal stop/start and API restart preserve the database volume. Document destructive reset in README; never run it as part of ordinary tests.
 - Prove no HTTP route retrieves the complete original request; integration tests use direct SQL only.
+
+
+## 18. Product Owner design-freeze approval — 2026-12-24
+
+**Decision: APPROVED — DESIGN FROZEN.** The Product Owner approved the Phase 2 Transaction Ingestion and Provenance design after verification that the two Markdown formatting defects had been corrected and the response, charset, loopback, validation and timestamp contract clarifications were incorporated in Sections 17.2–17.8. Claude's targeted independent confirmation found no remaining blockers or Product Owner decisions.
+
+This approval freezes the documented Phase 2 design baseline. Any material change requires the established Product Owner decision/change procedure and corresponding documentation update. It does not authorise implementation. Phase 2 implementation remains NOT STARTED and NOT AUTHORISED until a separate, bounded implementation assignment is explicitly approved.

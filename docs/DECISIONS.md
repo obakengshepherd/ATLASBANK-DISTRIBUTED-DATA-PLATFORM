@@ -128,3 +128,11 @@ Raw batch payloads, raw record payloads, fingerprints and receipt metadata remai
 | AB-P2-PD-1 | Complete original request retrieval | ACCEPTED — OPTION A | No fourth HTTP endpoint. Preserve the complete request in ingest.ingestion_batch.raw_payload and verify byte-for-byte through direct SQL inspection in isolated integration tests. Keep the agreed three-endpoint API; raw-record GET returns exact individual record bytes only. |
 
 This resolves the independent review's retrieval ambiguity. It does not reopen D1–D8 or authorise implementation.
+
+### AB-P2-DF-1 — Phase 2 design freeze — 2026-12-24
+
+| ID | Decision | Status | Approved position |
+|---|---|---|---|
+| AB-P2-DF-1 | Phase 2 Transaction Ingestion design freeze | ACCEPTED | Product Owner approved the corrected and clarified `ATB-P2-INGESTION-DESIGN-001` specification on 2026-12-24. The two Markdown formatting defects were corrected and the response, charset, loopback, validation and timestamp contracts were clarified. The approved design is frozen; material changes require the decision/change procedure. This does not authorise implementation, which requires a separate bounded approval. |
+
+Claude's targeted independent confirmation reported no remaining blockers or Product Owner decisions. Implementation remains NOT STARTED / NOT AUTHORISED.

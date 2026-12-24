@@ -1,6 +1,6 @@
 # AtlasBank — Distributed Data Platform
 
-**Status:** Phase 0 ACCEPTED; Phase 1 ACCEPTED - technical foundation; Phase 2 IN PROGRESS - design and specification
+**Status:** Phase 0 ACCEPTED; Phase 1 ACCEPTED - technical foundation; Phase 2 DESIGN FROZEN - implementation not authorised
 **Project type:** Synthetic financial data engineering portfolio system  
 **Primary specialisation:** Data Engineering
 
@@ -339,7 +339,7 @@ PostgreSQL is configured to bind host port `5433` on `127.0.0.1`. If `5433` is o
 
 ## Current implementation status
 
-Phase 0 is ACCEPTED. Phase 1 is ACCEPTED as the technical foundation. Phase 2 is IN PROGRESS for design and specification only.
+Phase 0 is ACCEPTED. Phase 1 is ACCEPTED as the technical foundation. Phase 2 design is ACCEPTED and FROZEN; implementation is NOT STARTED and NOT AUTHORISED.
 
 Transaction ingestion and later-phase business functionality have not been implemented. Formal acceptance and implementation of later phases remain subject to their own authorisation gates.
 
@@ -355,7 +355,7 @@ Transaction ingestion and later-phase business functionality have not been imple
 | [Phase Delivery Plan](docs/roadmap/PHASE-DELIVERY-PLAN.md) | Detailed delivery objectives, design gates, outputs, and acceptance evidence for Phases 0–8 |
 | [Data Model Strategy](docs/database/DATA-MODEL-STRATEGY.md) | Conceptual relational relationships, integrity principles, and phase ownership |
 | [Phase 1 Specification](docs/engineering/ATB-P1-FOUNDATION-001.md) | Accepted technical foundation specification |
-| [Phase 2 Ingestion Design](docs/engineering/ATB-P2-INGESTION-DESIGN-001.md) | Phase 2 transport, raw-preservation, data dictionary and migration design; not yet frozen or authorised for implementation |
+| [Phase 2 Ingestion Design](docs/engineering/ATB-P2-INGESTION-DESIGN-001.md) | Phase 2 transport, raw-preservation, data dictionary and migration design; frozen, with implementation separately gated |
 | [Implementation Log](docs/engineering/IMPLEMENTATION-LOG.md) | Evidence-based record of actual engineering activity and verification |
 | [Acceptance Criteria](docs/ACCEPTANCE_CRITERIA.md) | Observable conditions for accepting project capabilities |
 | [AI Collaboration](docs/AI-COLLABORATION.md) | FNEOS roles, three-stage workflow, ownership, and review rules |
@@ -364,7 +364,7 @@ Transaction ingestion and later-phase business functionality have not been imple
 
 ## Project status
 
-Phase 0 is ACCEPTED. Phase 1 is ACCEPTED as the technical foundation. Phase 2 is IN PROGRESS - design and specification. Transaction ingestion has not yet been implemented.
+Phase 0 is ACCEPTED. Phase 1 is ACCEPTED as the technical foundation. Phase 2 design is ACCEPTED and FROZEN. Transaction ingestion has not yet been implemented; implementation requires separate explicit authorisation.
 
 See [docs/IMPLEMENTATION_ROADMAP.md](docs/IMPLEMENTATION_ROADMAP.md) for milestone status and [the detailed phase delivery plan](docs/roadmap/PHASE-DELIVERY-PLAN.md) for the complete Phase 0–8 execution baseline.
 
