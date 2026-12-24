@@ -139,8 +139,8 @@ Claude completed ATB-P2-DESIGN-CONFIRM-001 read-only against `285a822366b0dc7a37
 
 Claude additionally tested the proposed SQL against a conda-forge PostgreSQL 18.7 server build using psql, including the transcribed 0001 and proposed 0002 SQL. It did not test the repository Docker image, DbUp, Npgsql, Dapper or AtlasBank application code. Those remain implementation-stage integration checks. Two Markdown formatting defects and minor contract clarifications were identified for correction before freeze review.
 
-## 10. Next authorised action
+## 10. Alignment checkpoint and next authorised action
 
-Issue Claude a targeted, read-only confirmation against the updated review-resolution sections and exact latest main commit. Ask only whether B-1, B-2 and B-3 are resolved and whether any remaining blocker or material Product Owner decision exists. This is not a full re-review.
+The targeted confirmation has been received and the two Markdown formatting defects have been corrected. The requested response, charset, loopback, validation and timestamp clarifications have been incorporated. The latest verified main commit is recorded in the repository state.
 
-After targeted confirmation, ChatGPT performs the alignment checkpoint and presents the final specification for explicit Product Owner design-freeze approval. Phase 2 implementation remains NOT STARTED and NOT AUTHORISED until design freeze and separate explicit Product Owner implementation authorisation.
+**Next action:** Present the complete Phase 2 specification to the Product Owner for explicit design-freeze review and approval. Phase 2 implementation remains NOT STARTED and NOT AUTHORISED until the Product Owner approves design freeze and separately authorises a bounded implementation assignment.

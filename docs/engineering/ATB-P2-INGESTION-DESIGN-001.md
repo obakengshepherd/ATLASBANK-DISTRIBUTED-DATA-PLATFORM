@@ -291,7 +291,11 @@ Required verification includes:
 | P2-AC-12 | Batch and raw-record persistence is atomic. |
 | P2-AC-13 | Receipt metadata and SHA-256 fingerprints are traceable and correct. |
 | P2-AC-14 | Synthetic fixtures are deterministic and repeatable. |
-| P2-AC-15 | Exact 1 MiB and 500-record limits are accepted; one byte/record above is rejected. |\n| P2-AC-16 | Invalid UTF-8, BOM, duplicate envelope keys, malformed roots, UUIDs and timestamps are rejected. |\n| P2-AC-17 | Intake and raw inspection remain loopback-only despite host URL overrides; a real Kestrel test uses a non-loopback network address and expects 403 local_only_access_denied. |\n| P2-AC-18 | Route-table and Infrastructure SQL checks prove no application update/delete path for source/batch/raw-record evidence; normal restarts preserve the database volume and reset is explicitly destructive. |\n| P2-AC-19 | Unexpected faults return generic 500 internal_error without exception or SQL details. |
+| P2-AC-15 | Exact 1 MiB and 500-record limits are accepted; one byte/record above is rejected. |
+| P2-AC-16 | Invalid UTF-8, BOM, duplicate envelope keys, malformed roots, UUIDs and timestamps are rejected. |
+| P2-AC-17 | Intake and raw inspection remain loopback-only despite host URL overrides; a real Kestrel test uses a non-loopback network address and expects 403 local_only_access_denied. |
+| P2-AC-18 | Route-table and Infrastructure SQL checks prove no application update/delete path for source/batch/raw-record evidence; normal restarts preserve the database volume and reset is explicitly destructive. |
+| P2-AC-19 | Unexpected faults return generic 500 internal_error without exception or SQL details. |
 
 ## 16. Implementation gate and handoff boundary
 
