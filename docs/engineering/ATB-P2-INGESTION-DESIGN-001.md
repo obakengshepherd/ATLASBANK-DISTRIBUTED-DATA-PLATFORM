@@ -145,11 +145,13 @@ These retrieval surfaces are local synthetic development only. They must not exp
 |---:|---|---|
 | 400 | `invalid_request` | Malformed JSON or invalid envelope structure |
 | 400 | `unsupported_schema_version` | Schema version is not supported |
+| 400 | `invalid_request` | Empty records array, more than 500 records, depth overflow, malformed route identifier or negative ordinal |
 | 404 | `source_not_found` | Source code is not registered |
 | 409 | `source_inactive` | Registered source is inactive |
 | 409 | `batch_identity_conflict` | Existing source/batch identity has different request bytes |
 | 413 | `payload_too_large` | Request exceeds 1 MiB |
 | 415 | `unsupported_media_type` | Request is not supported UTF-8 JSON |
+| 403 | `local_only_access_denied` | Request arrived through a non-loopback remote address |
 | 503 | `ingestion_unavailable` | Receipt could not be completed because intake persistence is unavailable |
 
 Use ProblemDetails-style responses with stable error code and correlation ID. Never return or log the complete raw request or record payload.
@@ -288,7 +290,8 @@ Required verification includes:
 | P2-AC-11 | Conflicting reuse of a source/batch identity returns 409 and never overwrites. |
 | P2-AC-12 | Batch and raw-record persistence is atomic. |
 | P2-AC-13 | Receipt metadata and SHA-256 fingerprints are traceable and correct. |
-| P2-AC-14 | Synthetic fixtures are deterministic and repeatable. |\n| P2-AC-15 | Exact 1 MiB and 500-record limits are accepted; one byte/record above is rejected. |\n| P2-AC-16 | Invalid UTF-8, BOM, duplicate envelope keys, malformed roots, UUIDs and timestamps are rejected. |\n| P2-AC-17 | Intake and raw inspection remain loopback-only despite host URL overrides. |\n| P2-AC-18 | Raw evidence has no application update/delete path; normal restarts preserve the database volume and reset is explicitly destructive. |\n| P2-AC-19 | Unexpected faults return generic 500 internal_error without exception or SQL details. |
+| P2-AC-14 | Synthetic fixtures are deterministic and repeatable. |
+| P2-AC-15 | Exact 1 MiB and 500-record limits are accepted; one byte/record above is rejected. |\n| P2-AC-16 | Invalid UTF-8, BOM, duplicate envelope keys, malformed roots, UUIDs and timestamps are rejected. |\n| P2-AC-17 | Intake and raw inspection remain loopback-only despite host URL overrides; a real Kestrel test uses a non-loopback network address and expects 403 local_only_access_denied. |\n| P2-AC-18 | Route-table and Infrastructure SQL checks prove no application update/delete path for source/batch/raw-record evidence; normal restarts preserve the database volume and reset is explicitly destructive. |\n| P2-AC-19 | Unexpected faults return generic 500 internal_error without exception or SQL details. |
 
 ## 16. Implementation gate and handoff boundary
 
@@ -310,6 +313,8 @@ Phase 2 progress remains 0% implementation until authorised implementation begin
 
 This section records the resolution of the independent review blockers. It is design documentation only and does not authorise implementation.
 
+Section 17 is the controlling refinement of earlier sections in this document. Where an earlier summary or preliminary statement is less precise or differs from Sections 17.1–17.8, the detailed contract in Section 17 prevails.
+
 ### 17.1 PD-1 — complete-request retrieval
 
 APPROVED — Option A. No fourth HTTP endpoint will be added. The complete original request remains in ingest.ingestion_batch.raw_payload and is verified byte-for-byte by integration tests using direct SQL against the isolated test database. The HTTP API remains the three endpoints in §6.1–§6.3. Raw-record GET returns exact individual record bytes only.
@@ -328,16 +333,16 @@ Validate the entire request as well-formed UTF-8 before tokenisation and reject 
 - MaxDepth 32 counts the root envelope object as depth 1.
 - UUID values must use canonical hyphenated 8-4-4-4-12 hexadecimal form; reject braces, whitespace and unhyphenated forms.
 - schemaVersion must exactly equal the string 1.0.
-- submittedAt must be an ISO-8601 date-time with explicit Z or numeric +/-hh:mm offset. Reject date-only and offset-less timestamps.
+- submittedAt must be an ISO-8601 date-time with explicit Z or numeric +/-hh:mm offset. Reject date-only and offset-less timestamps. Store the parsed instant in PostgreSQL TIMESTAMPTZ at microsecond precision; the complete original request bytes remain authoritative evidence of the exact submitted representation and precision.
 - Unknown top-level envelope properties are tolerated, ignored by the Phase 2 parser and retained in the complete original request bytes.
 
 ### 17.4 HTTP retrieval and error contracts
 
-Receipt GET returns the receipt metadata: ingestionBatchId, sourceCode, sourceBatchId, schemaVersion, submittedAt, receivedAt, recordCount and receiptStatus. receiptStatus is always RECEIVED. Raw-record GET returns stored bytes unchanged with Content-Type application/json and X-Payload-SHA256 containing 64 lowercase hexadecimal characters. Do not add a newline or reserialise the body.
+POST 201 and 200 responses return the same JSON receipt representation as receipt GET. The receipt fields are ingestionBatchId, sourceCode, sourceBatchId, schemaVersion, submittedAt, receivedAt, recordCount, receiptStatus and payloadSha256. receiptStatus is always RECEIVED. payloadSha256 is the lowercase 64-character hexadecimal SHA-256 digest of the complete original request bytes. The 200 repeat response returns the original receipt, including its original receivedAt and digest. Raw-record GET returns stored bytes unchanged with Content-Type application/json and X-Payload-SHA256 containing 64 lowercase hexadecimal characters for that individual record. Do not add a newline or reserialise the body.
 
-Retrieval errors: malformed GUID or ordinal route value is 400 invalid_request; absent batch is 404 batch_not_found; absent ordinal within an existing batch is 404 record_not_found.
+Retrieval errors: malformed GUID, non-integer ordinal or negative ordinal is 400 invalid_request; absent batch is 404 batch_not_found; absent ordinal within an existing batch is 404 record_not_found.
 
-POST error precedence: (1) loopback-only route guard; (2) media type/charset 415; (3) streamed size 413; (4) source lookup 404/409; (5) UTF-8/JSON/envelope 400; (6) changed bytes for an existing batch identity 409; (7) persistence unavailable 503; (8) unexpected fault 500 internal_error. Inactive source is rejected before repeat comparison, including an otherwise byte-identical repeat. Correlation response header is X-Correlation-ID. Accept a supplied value only if 1–64 ASCII characters match [A-Za-z0-9._-]; otherwise generate a server UUID. Never return exception messages, stack traces, SQL text, parameter values, PostgresException.Detail or connection details. Npgsql parameter logging remains disabled.
+POST error precedence: (1) loopback-only route guard (403 local_only_access_denied); (2) media type/charset 415; (3) streamed size 413; (4) source lookup 404/409; (5) UTF-8/JSON/envelope 400; (6) changed bytes for an existing batch identity 409; (7) persistence unavailable 503; (8) unexpected fault 500 internal_error. Accept application/json with no charset parameter or with charset=utf-8 (case-insensitive charset token/value); reject every other charset with 415 unsupported_media_type. Depth overflow, an empty records array and more than 500 records return 400 invalid_request. Inactive source is rejected before repeat comparison, including an otherwise byte-identical repeat. Correlation response header is X-Correlation-ID. Accept a supplied value only if 1–64 ASCII characters match [A-Za-z0-9._-]; otherwise generate a server UUID. Never return exception messages, stack traces, SQL text, parameter values, PostgresException.Detail or connection details. Npgsql parameter logging remains disabled.
 
 ### 17.5 Proposed Phase 2 data dictionary
 
@@ -373,7 +378,7 @@ ingest.raw_record:
 
 Only primary-key and the two unique-constraint indexes are proposed. Do not add speculative indexes. Foreign keys use RESTRICT, never CASCADE. There is no source or batch deletion API. Application persistence exposes no update/delete operation for raw evidence. Database immutability triggers are not included unless targeted review identifies a concrete need and the Product Owner approves them.
 
-The SHA-256 CHECK expression must be verified on the pinned PostgreSQL 18.7 image before design freeze. Claude's experiment used PostgreSQL 16.16 only. If PostgreSQL 18.7 behaves differently, stop and report the exact error and compatible alternative; do not silently weaken the integrity requirement.
+Claude's targeted confirmation tested the proposed SQL on a conda-forge PostgreSQL 18.7 server build (not the repository's postgres:18.7 Docker image), applying the literal 0001 and proposed 0002 SQL with psql. It reported successful SHA-256 checks, constraints, seed, concurrency, limits and rollback. This is server-version evidence, not verification of the Docker image, DbUp, Npgsql, Dapper or AtlasBank application integration. Those integration checks remain implementation-stage acceptance evidence. If the pinned image or DbUp behaves differently, stop and report the exact error and compatible alternative; do not silently weaken the integrity requirement.
 
 ### 17.6 Migration and seed plan
 
@@ -395,9 +400,13 @@ Api owns loopback route guard, media/charset checks, bounded streaming read, cor
 
 - Prove exact 1,048,576/1,048,577-byte and 500/501-record boundaries through real Kestrel, including chunked requests.
 - Prove depth 32 accepted and 33 rejected; root counts as depth 1.
-- Prove invalid UTF-8, BOM, duplicate envelope keys, comments, trailing commas, multiple roots and trailing non-whitespace are rejected.
+- Prove invalid UTF-8, BOM, duplicate envelope keys, comments, trailing commas, multiple roots and trailing non-whitespace are rejected; prove depth overflow, empty records and 501 records return 400 invalid_request.
+- Prove accepted media types are application/json with no charset or charset=utf-8; other charset values return 415 unsupported_media_type.
+- Prove receipt POST 201/200 JSON bodies equal receipt GET representation and include the complete-request payloadSha256; prove raw-record GET exposes its own digest header.
+- Prove submittedAt persistence uses TIMESTAMPTZ microsecond precision while raw_payload retains the exact original timestamp bytes.
 - Prove record slices preserve whitespace, escaped characters, nested structures and multibyte UTF-8.
 - Inject a failure on the Nth raw-record insert in the isolated test DB and verify zero batch and zero records remain.
-- Prove local-only rejection using real Kestrel with a deliberate host URL override; do not rely only on TestServer.
+- Prove local-only rejection using real Kestrel with a deliberate host URL override and a non-loopback network address available on the test machine; do not rely only on TestServer. The rejected request returns 403 local_only_access_denied.
+- Prove AC-18 with a route-table assertion that no source/batch/raw-record update or delete HTTP routes exist, and a targeted Infrastructure SQL review/test that no UPDATE or DELETE statements target ref.source_system, ingest.ingestion_batch or ingest.raw_record. Normal restart/volume-preservation evidence remains separate.
 - Prove normal stop/start and API restart preserve the database volume. Document destructive reset in README; never run it as part of ordinary tests.
 - Prove no HTTP route retrieves the complete original request; integration tests use direct SQL only.

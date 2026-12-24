@@ -354,7 +354,8 @@ Transaction ingestion and later-phase business functionality have not been imple
 | [Implementation Roadmap](docs/IMPLEMENTATION_ROADMAP.md) | High-level phases, dependencies, and verification gates |
 | [Phase Delivery Plan](docs/roadmap/PHASE-DELIVERY-PLAN.md) | Detailed delivery objectives, design gates, outputs, and acceptance evidence for Phases 0–8 |
 | [Data Model Strategy](docs/database/DATA-MODEL-STRATEGY.md) | Conceptual relational relationships, integrity principles, and phase ownership |
-| [Phase 1 Specification](docs/engineering/ATB-P1-FOUNDATION-001.md) | Accepted technical foundation specification |\n| [Phase 2 Ingestion Design](docs/engineering/ATB-P2-INGESTION-DESIGN-001.md) | Phase 2 transport, raw-preservation, data dictionary and migration design; not yet frozen or authorised for implementation |
+| [Phase 1 Specification](docs/engineering/ATB-P1-FOUNDATION-001.md) | Accepted technical foundation specification |
+| [Phase 2 Ingestion Design](docs/engineering/ATB-P2-INGESTION-DESIGN-001.md) | Phase 2 transport, raw-preservation, data dictionary and migration design; not yet frozen or authorised for implementation |
 | [Implementation Log](docs/engineering/IMPLEMENTATION-LOG.md) | Evidence-based record of actual engineering activity and verification |
 | [Acceptance Criteria](docs/ACCEPTANCE_CRITERIA.md) | Observable conditions for accepting project capabilities |
 | [AI Collaboration](docs/AI-COLLABORATION.md) | FNEOS roles, three-stage workflow, ownership, and review rules |

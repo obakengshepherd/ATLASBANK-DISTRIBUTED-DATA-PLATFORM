@@ -126,7 +126,20 @@ Blocking findings:
 
 Non-blocking N-1 through N-10 have been incorporated where appropriate, including exact boundary tests, error precedence, READ COMMITTED concurrency, privacy-safe errors, layer responsibilities, local-only enforcement, acceptance evidence and explicit reset documentation. Optional database immutability triggers have not been silently adopted.
 
-## 9. Next authorised action
+## 9. Targeted confirmation received
+
+Claude completed ATB-P2-DESIGN-CONFIRM-001 read-only against `285a822366b0dc7a377cd8ded44e9ed278d2837d`.
+
+- B-1 retrieval ambiguity: RESOLVED.
+- B-2 byte-level evidence: RESOLVED.
+- B-3 data dictionary/migration plan: RESOLVED for design freeze.
+- Remaining blockers: none.
+- Remaining Product Owner decisions: none.
+- Verdict: READY FOR PRODUCT OWNER DESIGN-FREEZE REVIEW.
+
+Claude additionally tested the proposed SQL against a conda-forge PostgreSQL 18.7 server build using psql, including the transcribed 0001 and proposed 0002 SQL. It did not test the repository Docker image, DbUp, Npgsql, Dapper or AtlasBank application code. Those remain implementation-stage integration checks. Two Markdown formatting defects and minor contract clarifications were identified for correction before freeze review.
+
+## 10. Next authorised action
 
 Issue Claude a targeted, read-only confirmation against the updated review-resolution sections and exact latest main commit. Ask only whether B-1, B-2 and B-3 are resolved and whether any remaining blocker or material Product Owner decision exists. This is not a full re-review.
 
