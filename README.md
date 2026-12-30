@@ -1,42 +1,90 @@
 # AtlasBank
 
-Minimal .NET 10 ASP.NET Core API with PostgreSQL, Npgsql, Dapper, and DbUp.
+AtlasBank is a small .NET financial data engineering platform for receiving synthetic transaction batches, validating and storing them in PostgreSQL, reconciling them against independent reference data, and reporting matched totals. It demonstrates core data integrity and reconciliation workflows without connecting to real financial institutions or executing payments.
+
+## Core capabilities
+
+- Accept and validate transaction batches over HTTP.
+- Persist batches and transaction records atomically.
+- Enforce source-scoped transaction identity and database integrity rules.
+- Store independent reference transactions in PostgreSQL.
+- Classify reconciliation outcomes and identify differing attributes.
+- Return traceable reconciliation results and read-only reports with totals grouped by currency.
+- Expose application health and database readiness checks.
+
+## Technology stack
+
+- C# and ASP.NET Core on .NET 10
+- PostgreSQL with Npgsql and Dapper
+- DbUp for embedded SQL migrations
+- xUnit for automated tests
+- Docker Compose for local PostgreSQL
+
+## Architecture and workflow
+
+AtlasBank is a single ASP.NET Core application organized into endpoint, contract, and database-migration folders. It has one API project and one test project.
+
+```text
+src/AtlasBank.Api/
+  Contracts/
+  Database/Migrations/
+  Endpoints/
+tests/AtlasBank.Api.Tests/
+```
+
+The workflow is **Receive -> Validate -> Store -> Reconcile -> Report**. Ingestion validates and atomically stores a batch. Reconciliation compares stored transactions with separately loaded reference records. Reporting summarizes the results of one reconciliation run. Reconciliation is not settlement.
+
+DbUp applies pending embedded migrations when the API starts with a configured database connection.
 
 ## Prerequisites
 
 - .NET 10 SDK
 - Docker with Docker Compose, running locally
+- PowerShell for the commands below
 
-## Start locally
+## Local setup
 
-From the repository root, start PostgreSQL:
+From the repository root, start PostgreSQL and confirm that it is healthy:
 
 ```powershell
 docker compose up -d
 docker compose ps
 ```
 
-Compose uses local-only defaults: database `atlasbank`, user `atlasbank`, and password `atlasbank_dev`. Set `POSTGRES_DB`, `POSTGRES_USER`, or `POSTGRES_PASSWORD` before starting Compose to override them.
+The local-only defaults are database `atlasbank`, user `atlasbank`, password `atlasbank_dev`, and host port `5432`. These development credentials are not for production. Compose also accepts `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_PORT`; if you override them, use matching values in the API connection string and demonstration commands.
 
-These credentials are for local development only. The API reads its connection string from the `ConnectionStrings__Postgres` environment variable; no database credentials are stored in `appsettings.json`.
-
-In a PowerShell terminal, configure the API connection and start the API. DbUp applies pending embedded migrations during startup:
+Configure the API connection and start the application:
 
 ```powershell
 $env:ConnectionStrings__Postgres = "Host=127.0.0.1;Port=5432;Database=atlasbank;Username=atlasbank;Password=atlasbank_dev"
 dotnet run --project src\AtlasBank.Api --urls http://127.0.0.1:5187
 ```
 
-## Verify the API
+The connection string is read from the environment, not stored in `appsettings.json`. The repository `.gitignore` ignores `.env` and build output.
 
-In another PowerShell terminal, check liveness and database readiness:
+## API endpoints
+
+| Method and path | Purpose and responses |
+| --- | --- |
+| `GET /health` | Liveness check; returns 200 while the API is responding. |
+| `GET /health/ready` | Checks PostgreSQL connectivity; returns 200 when ready or 503 when unavailable or unconfigured. |
+| `POST /transactions/batches` | Receives and stores a batch; returns 201, 400 for invalid input, 409 for duplicate source-scoped IDs, 500 for a PostgreSQL write error, or 503 when the database is unavailable. |
+| `POST /reconciliations` | Runs reconciliation for a source and returns outcome counts; returns 400 for a missing/blank source, 500 for a PostgreSQL error, or 503 when the database is unavailable. |
+| `GET /reconciliations/{runId}/results` | Returns traceable results and discrepancy attributes; returns 404 if the run does not exist, 500 for a PostgreSQL query error, or 503 when the database is unavailable. |
+| `GET /reconciliations/{runId}/report` | Returns run counts and matched totals grouped by currency; returns 404 if the run does not exist, 500 for a PostgreSQL query error, or 503 when the database is unavailable. |
+
+Database-unavailable responses use HTTP 503. Unexpected server errors return a generic HTTP 500 response without exception details.
+
+## End-to-end demonstration
+
+With the API running, check liveness and readiness:
 
 ```powershell
 Invoke-RestMethod http://127.0.0.1:5187/health
 Invoke-RestMethod http://127.0.0.1:5187/health/ready
 ```
 
-Create a unique synthetic source and submit a batch with two matching candidates, one discrepancy, and one transaction that will be unmatched:
+Create unique synthetic identifiers and submit two matching candidates, one discrepancy, and one transaction that will be unmatched:
 
 ```powershell
 $source = "demo-" + [guid]::NewGuid().ToString("N")
@@ -45,7 +93,7 @@ $matchedUsd = "matched-usd-" + [guid]::NewGuid().ToString("N")
 $discrepant = "discrepant-" + [guid]::NewGuid().ToString("N")
 $ingestedOnly = "ingested-only-" + [guid]::NewGuid().ToString("N")
 $referenceOnly = "reference-only-" + [guid]::NewGuid().ToString("N")
-$occurredAt = "2026-12-30T12:00:00Z"
+$occurredAt = [DateTimeOffset]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fff'Z'")
 
 $batch = @{
   source = $source
@@ -61,18 +109,13 @@ $receipt = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:5187/transaction
 $receipt | Format-List
 ```
 
-The receipt contains `batchId`, `acceptedCount`, and `receivedAt`. Confirm the transaction records were persisted:
+The receipt contains `batchId`, `acceptedCount`, and `receivedAt`. Verify persistence directly:
 
 ```powershell
-docker compose exec -T postgres psql -U atlasbank -d atlasbank -c "SELECT t.source_transaction_id, t.amount, t.currency, t.occurred_at FROM transaction_records t WHERE t.source = '$source' ORDER BY t.source_transaction_id;"
+docker compose exec -T postgres psql -U atlasbank -d atlasbank -c "SELECT source_transaction_id, amount, currency, occurred_at FROM transaction_records WHERE source = '$source' ORDER BY source_transaction_id;"
 ```
 
-Amounts use PostgreSQL `numeric(20,4)`; transaction timestamps are stored in UTC.
-Requests require a nonblank batch source and transaction IDs, a three-letter uppercase currency code, a timestamp, and an amount within `numeric(20,4)` precision and scale. Negative amounts are accepted. Invalid requests return HTTP 400 before persistence.
-Repeated transaction IDs in one batch or previously accepted for the same source return HTTP 409 with the duplicate IDs. Identical IDs from different sources are allowed.
-PostgreSQL enforces required columns, batch/source consistency, and source-scoped transaction ID uniqueness. The batch and all its records are persisted in one database transaction.
-
-Reference records are independent of ingestion. There is currently no HTTP reference-loading endpoint; for this synthetic demonstration, insert reference rows directly into PostgreSQL:
+Reference transactions are stored independently. There is no HTTP reference-loading endpoint; load synthetic reference rows directly into PostgreSQL:
 
 ```powershell
 $referenceSql = @"
@@ -87,7 +130,7 @@ VALUES
 docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U atlasbank -d atlasbank -c $referenceSql
 ```
 
-Run reconciliation for that source, then retrieve its results and report:
+Run reconciliation and retrieve the detailed results and report:
 
 ```powershell
 $run = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:5187/reconciliations -ContentType "application/json" -Body (@{ source = $source } | ConvertTo-Json)
@@ -96,41 +139,48 @@ Invoke-RestMethod "http://127.0.0.1:5187/reconciliations/$($run.runId)/results" 
 Invoke-RestMethod "http://127.0.0.1:5187/reconciliations/$($run.runId)/report" | ConvertTo-Json -Depth 5
 ```
 
-The run should contain two matches, one amount discrepancy, one unmatched ingested transaction, and one unmatched reference. The report includes matched totals of ZAR 125.75 and USD 10.00 separately; discrepant and unmatched records do not contribute.
+Expected outcomes: two matched, one discrepant, one unmatched ingested, and one unmatched reference. The report totals are ZAR 125.75 and USD 10.00; discrepant and unmatched transactions are excluded. The demo uses unique IDs and leaves its synthetic records in the local database.
 
-## Reconciliation rules
+## Validation, integrity and reconciliation rules
 
-Reference records are stored in `reference_transactions` without a foreign key to ingested transactions so they can be loaded independently. A candidate matches by the exact, case-sensitive `(source, source_transaction_id)` pair; amount, currency, and UTC occurrence time are compared exactly. Discrepant results identify differing attributes as `amount`, `currency`, and/or `occurred_at`; other outcomes return an empty discrepancy list. Reconciliation does not settle transactions.
-
-`GET /reconciliations/{runId}/results` returns traceable result IDs and outcomes. `GET /reconciliations/{runId}/report` returns the run ID and source, total ingested transaction count, counts for all four outcomes, and matched transaction counts and amount totals grouped by currency. Only matched transactions contribute to financial totals. A nonexistent run returns HTTP 404.
-
-### Phase 3 completion
-
-**Status: Completed and verified**
-
-Phase 3 provides independent synthetic reference storage, source-scoped transaction matching, matched/discrepant/unmatched classifications, attribute-level discrepancy details, traceable reconciliation results, and read-only financial summaries with totals grouped by currency.
-
-Verification completed with 16 automated tests passing, a build with zero warnings and errors, and live HTTP/PostgreSQL checks. ZAR and USD totals remained separate, discrepant and unmatched transactions were excluded from matched totals, and existing database records were preserved.
-
-This demonstrates reconciliation against independent reference data and useful financial summaries without treating reconciliation as settlement.
+- A batch needs a nonblank source and at least one transaction. Each transaction needs an ID, a three-letter uppercase currency, a timestamp, and an amount that fits PostgreSQL `numeric(20,4)`. Negative amounts are allowed.
+- Duplicate IDs within a batch or previously accepted for the same source return 409. The same ID from another source is allowed.
+- PostgreSQL enforces required fields, batch/source consistency, and source-scoped transaction uniqueness. Batch and transaction persistence is atomic.
+- Reference transactions are independent of ingested records and unique by `(source, source_transaction_id)`.
+- Reconciliation uses the exact, case-sensitive `(source, source_transaction_id)` key. Amount, currency, and occurrence time are compared exactly.
+- Outcomes are `matched`, `discrepant`, `unmatched_ingested`, and `unmatched_reference`. Discrepancies identify `amount`, `currency`, and/or `occurred_at`.
+- Reports are scoped to a reconciliation run. Matched totals are grouped by currency; discrepant and unmatched records do not contribute.
 
 ## Build and test
 
-With PostgreSQL running, run:
+With PostgreSQL running, run from the repository root:
 
 ```powershell
+dotnet restore
 dotnet build
 dotnet test
 ```
 
-The integration tests use the local Compose database defaults. Set `ATLASBANK_TEST_CONNECTION` to override the test connection string.
-
-## Stop
-
-Stop the API with `Ctrl+C` in its terminal, then stop PostgreSQL:
+Database-backed tests use the local Compose connection by default. Set `ATLASBANK_TEST_CONNECTION` to explicitly configure it or point tests at an existing isolated database:
 
 ```powershell
-docker compose down
+$env:ATLASBANK_TEST_CONNECTION = "Host=127.0.0.1;Port=5432;Database=atlasbank;Username=atlasbank;Password=atlasbank_dev"
+dotnet test
 ```
 
-The named PostgreSQL volume is preserved by `docker compose down`.
+Use an existing isolated test database when available; DbUp applies its migrations at test startup. Tests use synthetic data and clean up their test records.
+
+## Scope and limitations
+
+AtlasBank is a synthetic-data portfolio project, not a production banking system. It has no real banking integrations, authentication, payment execution, settlement, HTTP reference-data ingestion, dashboards, exports, or scheduled reporting. Financial reports are limited to summaries of persisted reconciliation results.
+
+## Project status
+
+All four planned phases are complete:
+
+1. Foundation and transaction ingestion.
+2. Transaction validation, duplicate handling, and database integrity.
+3. Independent reference data, reconciliation, and financial reporting.
+4. Test coverage, reliability, and delivery readiness.
+
+Final verification completed with 21 passing tests and a successful build with zero warnings and errors.
