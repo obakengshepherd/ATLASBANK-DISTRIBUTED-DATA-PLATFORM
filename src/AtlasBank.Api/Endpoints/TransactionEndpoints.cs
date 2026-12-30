@@ -16,20 +16,39 @@ public static class TransactionEndpoints
                 ILogger<Program> logger,
                 CancellationToken cancellationToken) =>
             {
-                if (request is null ||
-                    string.IsNullOrWhiteSpace(request.Source) ||
-                    request.Transactions is null ||
-                    request.Transactions.Count == 0 ||
-                    request.Transactions.Any(transaction =>
-                        transaction is null ||
-                        string.IsNullOrWhiteSpace(transaction.SourceTransactionId) ||
-                        string.IsNullOrWhiteSpace(transaction.Currency) ||
-                        transaction.Currency.Length != 3))
+                if (request is null)
                 {
                     return Results.BadRequest(new
                     {
-                        error = "Provide a source and at least one transaction with an ID and a three-character currency."
+                        error = "A transaction batch request is required."
                     });
+                }
+
+                if (string.IsNullOrWhiteSpace(request.Source))
+                {
+                    return Results.BadRequest(new { error = "Source is required." });
+                }
+
+                var transactions = request.Transactions;
+                if (transactions is null || transactions.Count == 0)
+                {
+                    return Results.BadRequest(new { error = "At least one transaction is required." });
+                }
+
+                var validationError = TransactionBatchRequest.ValidateTransactions(transactions);
+                if (validationError is not null)
+                {
+                    return Results.BadRequest(new { error = validationError });
+                }
+
+                var duplicateIdsInBatch = transactions
+                    .GroupBy(record => record.SourceTransactionId, StringComparer.Ordinal)
+                    .Where(group => group.Count() > 1)
+                    .Select(group => group.Key)
+                    .ToArray();
+                if (duplicateIdsInBatch.Length > 0)
+                {
+                    return DuplicateTransactions(duplicateIdsInBatch);
                 }
 
                 var dataSource = services.GetService<NpgsqlDataSource>();
@@ -47,6 +66,17 @@ public static class TransactionEndpoints
                     await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
                     await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
 
+                    var existingDuplicateIds = await FindExistingDuplicateIdsAsync(
+                        connection,
+                        transaction,
+                        request.Source,
+                        transactions,
+                        cancellationToken);
+                    if (existingDuplicateIds.Length > 0)
+                    {
+                        return DuplicateTransactions(existingDuplicateIds);
+                    }
+
                     var batchId = await connection.ExecuteScalarAsync<long>(
                         new CommandDefinition(
                             """
@@ -58,24 +88,25 @@ public static class TransactionEndpoints
                             {
                                 request.Source,
                                 ReceivedAt = receivedAt,
-                                TransactionCount = request.Transactions.Count
+                                TransactionCount = transactions.Count
                             },
                             transaction,
                             cancellationToken: cancellationToken));
 
-                    foreach (var record in request.Transactions)
+                    foreach (var record in transactions)
                     {
                         await connection.ExecuteAsync(
                             new CommandDefinition(
                                 """
                                 INSERT INTO transaction_records
-                                    (batch_id, source_transaction_id, amount, currency, occurred_at)
+                                    (batch_id, source, source_transaction_id, amount, currency, occurred_at)
                                 VALUES
-                                    (@BatchId, @SourceTransactionId, @Amount, @Currency, @OccurredAt);
+                                    (@BatchId, @Source, @SourceTransactionId, @Amount, @Currency, @OccurredAt);
                                 """,
                                 new
                                 {
                                     BatchId = batchId,
+                                    request.Source,
                                     record.SourceTransactionId,
                                     record.Amount,
                                     record.Currency,
@@ -88,8 +119,21 @@ public static class TransactionEndpoints
                     await transaction.CommitAsync(cancellationToken);
 
                     return Results.Json(
-                        new TransactionBatchResponse(batchId, request.Transactions.Count, receivedAt),
+                        new TransactionBatchResponse(batchId, transactions.Count, receivedAt),
                         statusCode: StatusCodes.Status201Created);
+                }
+                catch (PostgresException exception)
+                    when (exception.SqlState == PostgresErrorCodes.UniqueViolation &&
+                          exception.ConstraintName == "uq_transaction_records_source_transaction_id")
+                {
+                    logger.LogInformation(exception, "A transaction ID was concurrently accepted for this source.");
+                    var duplicateIds = await FindExistingDuplicateIdsAsync(
+                        dataSource,
+                        request.Source,
+                        transactions,
+                        cancellationToken);
+
+                    return DuplicateTransactions(duplicateIds);
                 }
                 catch (PostgresException exception)
                 {
@@ -109,4 +153,52 @@ public static class TransactionEndpoints
 
         return endpoints;
     }
+
+    private static async Task<string[]> FindExistingDuplicateIdsAsync(
+        NpgsqlConnection connection,
+        NpgsqlTransaction? transaction,
+        string source,
+        IReadOnlyList<TransactionRequest> transactions,
+        CancellationToken cancellationToken)
+    {
+        var transactionIds = transactions
+            .Select(record => record.SourceTransactionId)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        var duplicateIds = await connection.QueryAsync<string>(
+            new CommandDefinition(
+                """
+                SELECT source_transaction_id
+                FROM transaction_records
+                WHERE source = @Source
+                  AND source_transaction_id = ANY(@TransactionIds);
+                """,
+                new { Source = source, TransactionIds = transactionIds },
+                transaction,
+                cancellationToken: cancellationToken));
+
+        return duplicateIds.ToArray();
+    }
+
+    private static async Task<string[]> FindExistingDuplicateIdsAsync(
+        NpgsqlDataSource dataSource,
+        string source,
+        IReadOnlyList<TransactionRequest> transactions,
+        CancellationToken cancellationToken)
+    {
+        await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+        return await FindExistingDuplicateIdsAsync(
+            connection,
+            transaction: null,
+            source,
+            transactions,
+            cancellationToken);
+    }
+
+    private static IResult DuplicateTransactions(string[] transactionIds) =>
+        Results.Conflict(new
+        {
+            error = "One or more transaction IDs have already been submitted for this source.",
+            duplicateTransactionIds = transactionIds
+        });
 }

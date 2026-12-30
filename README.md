@@ -60,6 +60,8 @@ docker compose exec -T postgres psql -U atlasbank -d atlasbank -c "SELECT b.id, 
 ```
 
 Amounts use PostgreSQL `numeric(20,4)`; transaction timestamps are stored in UTC.
+Requests require a nonblank batch source and transaction IDs, a three-letter uppercase currency code, a timestamp, and an amount within `numeric(20,4)` precision and scale. Negative amounts are accepted. Invalid requests return HTTP 400 before persistence.
+Repeated transaction IDs in one batch or previously accepted for the same source return HTTP 409 with the duplicate IDs. Identical IDs from different sources are allowed.
 
 ## Build and test
 
