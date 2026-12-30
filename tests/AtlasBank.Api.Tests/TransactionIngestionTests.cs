@@ -10,6 +10,7 @@ using Npgsql;
 
 namespace AtlasBank.Api.Tests;
 
+[Collection("PostgreSQL integration")]
 public sealed class TransactionIngestionTests
 {
     private const string DefaultTestConnectionString =

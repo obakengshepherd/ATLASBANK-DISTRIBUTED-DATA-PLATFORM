@@ -64,6 +64,10 @@ Requests require a nonblank batch source and transaction IDs, a three-letter upp
 Repeated transaction IDs in one batch or previously accepted for the same source return HTTP 409 with the duplicate IDs. Identical IDs from different sources are allowed.
 PostgreSQL enforces required columns, batch/source consistency, and source-scoped transaction ID uniqueness. The batch and all its records are persisted in one database transaction.
 
+## Reconciliation foundation
+
+Independent reference records are stored in `reference_transactions`, without a foreign key to ingested transactions so references can be loaded independently. A future reconciliation candidate matches by the exact, case-sensitive `(source, source_transaction_id)` pair. Amount, currency, and occurrence time are retained as comparison attributes; no reconciliation processing is implemented yet.
+
 ## Build and test
 
 With PostgreSQL running, run:
