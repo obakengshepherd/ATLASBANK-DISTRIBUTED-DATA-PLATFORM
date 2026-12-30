@@ -30,6 +30,7 @@ public sealed class ReconciliationProcessingTests
         var amountDifferenceId = "amount-" + Guid.NewGuid().ToString("N");
         var currencyDifferenceId = "currency-" + Guid.NewGuid().ToString("N");
         var timestampDifferenceId = "timestamp-" + Guid.NewGuid().ToString("N");
+        var combinedDifferenceId = "combined-" + Guid.NewGuid().ToString("N");
         var unmatchedIngestedId = "ingested-only-" + Guid.NewGuid().ToString("N");
         var unmatchedReferenceId = "reference-only-" + Guid.NewGuid().ToString("N");
 
@@ -43,6 +44,7 @@ public sealed class ReconciliationProcessingTests
                     new TransactionRequest(amountDifferenceId, 20m, "ZAR", DateTimeOffset.Parse("2026-12-30T12:00:00Z")),
                     new TransactionRequest(currencyDifferenceId, 30m, "ZAR", DateTimeOffset.Parse("2026-12-30T12:00:00Z")),
                     new TransactionRequest(timestampDifferenceId, 40m, "ZAR", DateTimeOffset.Parse("2026-12-30T12:00:00Z")),
+                    new TransactionRequest(combinedDifferenceId, 41m, "ZAR", DateTimeOffset.Parse("2026-12-30T12:00:00Z")),
                     new TransactionRequest(unmatchedIngestedId, 50m, "ZAR", DateTimeOffset.Parse("2026-12-30T12:00:00Z"))
                 ]);
             var ingestionResponse = await client.PostAsJsonAsync("/transactions/batches", ingestionRequest);
@@ -86,6 +88,13 @@ public sealed class ReconciliationProcessingTests
             await InsertReferenceAsync(
                 connection,
                 source,
+                combinedDifferenceId,
+                42m,
+                "USD",
+                DateTimeOffset.Parse("2026-12-30T12:00:02Z"));
+            await InsertReferenceAsync(
+                connection,
+                source,
                 unmatchedReferenceId,
                 60m,
                 "ZAR",
@@ -98,7 +107,7 @@ public sealed class ReconciliationProcessingTests
             var run = await runResponse.Content.ReadFromJsonAsync<ReconciliationRunResponse>();
             Assert.NotNull(run);
             Assert.Equal(2, run.MatchedCount);
-            Assert.Equal(3, run.DiscrepantCount);
+            Assert.Equal(4, run.DiscrepantCount);
             Assert.Equal(1, run.UnmatchedIngestedCount);
             Assert.Equal(1, run.UnmatchedReferenceCount);
 
@@ -107,7 +116,7 @@ public sealed class ReconciliationProcessingTests
             var resultSet = await resultsResponse.Content.ReadFromJsonAsync<ReconciliationResultsResponse>();
             Assert.NotNull(resultSet);
             Assert.Equal(source, resultSet.Source);
-            Assert.Equal(7, resultSet.Results.Count);
+            Assert.Equal(8, resultSet.Results.Count);
 
             var resultsBySourceId = resultSet.Results.ToDictionary(result => result.SourceTransactionId);
             Assert.Equal("matched", resultsBySourceId[matchedId].Outcome);
@@ -125,6 +134,10 @@ public sealed class ReconciliationProcessingTests
             Assert.Equal(["amount"], resultsBySourceId[amountDifferenceId].Discrepancies);
             Assert.Equal(["currency"], resultsBySourceId[currencyDifferenceId].Discrepancies);
             Assert.Equal(["occurred_at"], resultsBySourceId[timestampDifferenceId].Discrepancies);
+            Assert.Equal("discrepant", resultsBySourceId[combinedDifferenceId].Outcome);
+            Assert.Equal(
+                new[] { "amount", "currency", "occurred_at" },
+                resultsBySourceId[combinedDifferenceId].Discrepancies);
 
             Assert.Equal("unmatched_ingested", resultsBySourceId[unmatchedIngestedId].Outcome);
             Assert.NotNull(resultsBySourceId[unmatchedIngestedId].TransactionRecordId);
@@ -145,9 +158,9 @@ public sealed class ReconciliationProcessingTests
             Assert.NotNull(report);
             Assert.Equal(run.RunId, report.RunId);
             Assert.Equal(source, report.Source);
-            Assert.Equal(6, report.TotalIngestedTransactions);
+            Assert.Equal(7, report.TotalIngestedTransactions);
             Assert.Equal(2, report.MatchedTransactionCount);
-            Assert.Equal(3, report.DiscrepantTransactionCount);
+            Assert.Equal(4, report.DiscrepantTransactionCount);
             Assert.Equal(1, report.UnmatchedIngestedTransactionCount);
             Assert.Equal(1, report.UnmatchedReferenceTransactionCount);
 
