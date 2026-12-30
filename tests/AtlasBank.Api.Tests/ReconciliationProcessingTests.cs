@@ -3,6 +3,9 @@ using System.Net.Http.Json;
 using AtlasBank.Api.Contracts;
 using Dapper;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
 
 namespace AtlasBank.Api.Tests;
@@ -176,6 +179,131 @@ public sealed class ReconciliationProcessingTests
         }
         finally
         {
+            await connection.ExecuteAsync(
+                "DELETE FROM reconciliation_runs WHERE source = @Source;",
+                new { Source = source });
+            await connection.ExecuteAsync(
+                "DELETE FROM reference_transactions WHERE source = @Source;",
+                new { Source = source });
+            await connection.ExecuteAsync(
+                "DELETE FROM transaction_batches WHERE source = @Source;",
+                new { Source = source });
+        }
+    }
+
+    [Fact]
+    public async Task Missing_or_blank_reconciliation_source_returns_bad_request()
+    {
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            builder.ConfigureAppConfiguration((_, configuration) =>
+                configuration.AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["ConnectionStrings:Postgres"] = string.Empty
+                })));
+        using var client = factory.CreateClient();
+
+        var missingResponse = await client.PostAsJsonAsync(
+            "/reconciliations",
+            new ReconciliationRequest(null!));
+        var blankResponse = await client.PostAsJsonAsync(
+            "/reconciliations",
+            new ReconciliationRequest("  "));
+
+        Assert.Equal(HttpStatusCode.BadRequest, missingResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, blankResponse.StatusCode);
+    }
+
+    [Fact]
+    public async Task Reconciliation_endpoints_return_safe_service_unavailable_responses()
+    {
+        const string connectionString =
+            "Host=127.0.0.1;Port=1;Database=atlasbank;Username=atlasbank;Password=do-not-disclose;Timeout=1;Pooling=false";
+        var unavailableDataSource = NpgsqlDataSource.Create(connectionString);
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            builder.ConfigureTestServices(services => services.AddSingleton(unavailableDataSource)));
+        using var client = factory.CreateClient();
+
+        var responses = new[]
+        {
+            await client.PostAsJsonAsync("/reconciliations", new ReconciliationRequest("unavailable-test")),
+            await client.GetAsync("/reconciliations/1/results"),
+            await client.GetAsync("/reconciliations/1/report")
+        };
+
+        foreach (var response in responses)
+        {
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+            var body = await response.Content.ReadAsStringAsync();
+            Assert.DoesNotContain("do-not-disclose", body, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("NpgsqlException", body, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(" at ", body, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task Failed_reconciliation_does_not_leave_a_partial_run()
+    {
+        var connectionString =
+            Environment.GetEnvironmentVariable("ATLASBANK_TEST_CONNECTION") ?? DefaultTestConnectionString;
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            builder.UseSetting("ConnectionStrings:Postgres", connectionString));
+        using var client = factory.CreateClient();
+        await using var dataSource = NpgsqlDataSource.Create(connectionString);
+        await using var connection = await dataSource.OpenConnectionAsync();
+
+        var source = $"reconciliation-failure-test-{Guid.NewGuid():N}";
+        var triggerName = $"fail_reconciliation_{Guid.NewGuid():N}";
+        var functionName = $"fail_reconciliation_{Guid.NewGuid():N}";
+
+        try
+        {
+            await InsertReferenceAsync(
+                connection,
+                source,
+                "failure-reference",
+                10m,
+                "ZAR",
+                DateTimeOffset.UtcNow);
+            await connection.ExecuteAsync(
+                $"""
+                CREATE FUNCTION {functionName}() RETURNS trigger
+                LANGUAGE plpgsql AS $atlasbank_test$
+                BEGIN
+                    IF EXISTS (
+                        SELECT 1
+                        FROM reconciliation_runs
+                        WHERE id = NEW.reconciliation_run_id
+                          AND source = '{source}') THEN
+                        RAISE EXCEPTION 'synthetic reconciliation failure';
+                    END IF;
+                    RETURN NEW;
+                END
+                $atlasbank_test$;
+                """);
+            await connection.ExecuteAsync(
+                $"CREATE TRIGGER {triggerName} BEFORE INSERT ON reconciliation_results " +
+                $"FOR EACH ROW EXECUTE FUNCTION {functionName}();");
+
+            var response = await client.PostAsJsonAsync(
+                "/reconciliations",
+                new ReconciliationRequest(source));
+            var body = await response.Content.ReadAsStringAsync();
+
+            Assert.Equal(HttpStatusCode.InternalServerError, response.StatusCode);
+            Assert.DoesNotContain("synthetic reconciliation failure", body, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("PostgresException", body, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(" at ", body, StringComparison.Ordinal);
+            Assert.Equal(
+                0,
+                await connection.ExecuteScalarAsync<long>(
+                    "SELECT COUNT(*) FROM reconciliation_runs WHERE source = @Source;",
+                    new { Source = source }));
+        }
+        finally
+        {
+            await connection.ExecuteAsync(
+                $"DROP TRIGGER IF EXISTS {triggerName} ON reconciliation_results; " +
+                $"DROP FUNCTION IF EXISTS {functionName}();");
             await connection.ExecuteAsync(
                 "DELETE FROM reconciliation_runs WHERE source = @Source;",
                 new { Source = source });

@@ -238,6 +238,14 @@ public sealed class TransactionIngestionTests
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, readinessResponse.StatusCode);
         Assert.Equal(HttpStatusCode.ServiceUnavailable, ingestionResponse.StatusCode);
+        var readinessBody = await readinessResponse.Content.ReadAsStringAsync();
+        var ingestionBody = await ingestionResponse.Content.ReadAsStringAsync();
+        Assert.DoesNotContain("Password=unused", readinessBody, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Password=unused", ingestionBody, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("NpgsqlException", readinessBody, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("NpgsqlException", ingestionBody, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(" at ", readinessBody, StringComparison.Ordinal);
+        Assert.DoesNotContain(" at ", ingestionBody, StringComparison.Ordinal);
     }
 
     [Fact]
