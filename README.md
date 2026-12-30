@@ -18,6 +18,8 @@ docker compose ps
 
 Compose uses local-only defaults: database `atlasbank`, user `atlasbank`, and password `atlasbank_dev`. Set `POSTGRES_DB`, `POSTGRES_USER`, or `POSTGRES_PASSWORD` before starting Compose to override them.
 
+These credentials are for local development only. The API reads its connection string from the `ConnectionStrings__Postgres` environment variable; no database credentials are stored in `appsettings.json`.
+
 In a PowerShell terminal, configure the API connection and start the API. DbUp applies pending embedded migrations during startup:
 
 ```powershell
@@ -34,29 +36,35 @@ Invoke-RestMethod http://127.0.0.1:5187/health
 Invoke-RestMethod http://127.0.0.1:5187/health/ready
 ```
 
-Submit a synthetic transaction batch:
+Create a unique synthetic source and submit a batch with two matching candidates, one discrepancy, and one transaction that will be unmatched:
 
 ```powershell
-$body = @'
-{
-  "source": "synthetic-import",
-  "transactions": [
-    {
-      "sourceTransactionId": "txn-001",
-      "amount": 125.75,
-      "currency": "ZAR",
-      "occurredAt": "2026-12-30T12:00:00Z"
-    }
-  ]
-}
-'@
-Invoke-RestMethod -Method Post -Uri http://127.0.0.1:5187/transactions/batches -ContentType "application/json" -Body $body
+$source = "demo-" + [guid]::NewGuid().ToString("N")
+$matchedZar = "matched-zar-" + [guid]::NewGuid().ToString("N")
+$matchedUsd = "matched-usd-" + [guid]::NewGuid().ToString("N")
+$discrepant = "discrepant-" + [guid]::NewGuid().ToString("N")
+$ingestedOnly = "ingested-only-" + [guid]::NewGuid().ToString("N")
+$referenceOnly = "reference-only-" + [guid]::NewGuid().ToString("N")
+$occurredAt = "2026-12-30T12:00:00Z"
+
+$batch = @{
+  source = $source
+  transactions = @(
+    @{ sourceTransactionId = $matchedZar; amount = 125.75; currency = "ZAR"; occurredAt = $occurredAt },
+    @{ sourceTransactionId = $matchedUsd; amount = 10.00; currency = "USD"; occurredAt = $occurredAt },
+    @{ sourceTransactionId = $discrepant; amount = 20.00; currency = "ZAR"; occurredAt = $occurredAt },
+    @{ sourceTransactionId = $ingestedOnly; amount = 5.00; currency = "ZAR"; occurredAt = $occurredAt }
+  )
+} | ConvertTo-Json -Depth 4
+
+$receipt = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:5187/transactions/batches -ContentType "application/json" -Body $batch
+$receipt | Format-List
 ```
 
-The response contains `batchId`, `acceptedCount`, and `receivedAt`. Confirm persisted batch and transaction values directly:
+The receipt contains `batchId`, `acceptedCount`, and `receivedAt`. Confirm the transaction records were persisted:
 
 ```powershell
-docker compose exec -T postgres psql -U atlasbank -d atlasbank -c "SELECT b.id, b.source, b.transaction_count, t.source_transaction_id, t.amount, t.currency, t.occurred_at FROM transaction_batches b JOIN transaction_records t ON t.batch_id = b.id ORDER BY b.id DESC;"
+docker compose exec -T postgres psql -U atlasbank -d atlasbank -c "SELECT t.source_transaction_id, t.amount, t.currency, t.occurred_at FROM transaction_records t WHERE t.source = '$source' ORDER BY t.source_transaction_id;"
 ```
 
 Amounts use PostgreSQL `numeric(20,4)`; transaction timestamps are stored in UTC.
@@ -64,11 +72,37 @@ Requests require a nonblank batch source and transaction IDs, a three-letter upp
 Repeated transaction IDs in one batch or previously accepted for the same source return HTTP 409 with the duplicate IDs. Identical IDs from different sources are allowed.
 PostgreSQL enforces required columns, batch/source consistency, and source-scoped transaction ID uniqueness. The batch and all its records are persisted in one database transaction.
 
-## Reconciliation foundation
+Reference records are independent of ingestion. There is currently no HTTP reference-loading endpoint; for this synthetic demonstration, insert reference rows directly into PostgreSQL:
 
-Independent reference records are stored in `reference_transactions`, without a foreign key to ingested transactions so references can be loaded independently. Start a source-scoped reconciliation with `POST /reconciliations` and retrieve traceable result IDs with `GET /reconciliations/{runId}/results`. A candidate matches by the exact, case-sensitive `(source, source_transaction_id)` pair; amount, currency, and UTC occurrence time are compared exactly. The operation records matched, discrepant, unmatched-ingested, and unmatched-reference outcomes. Discrepant results identify differing attributes as `amount`, `currency`, and/or `occurred_at`; other outcomes return an empty discrepancy list. Reconciliation does not settle transactions.
+```powershell
+$referenceSql = @"
+INSERT INTO reference_transactions
+    (source, source_transaction_id, amount, currency, occurred_at)
+VALUES
+    ('$source', '$matchedZar', 125.75, 'ZAR', '$occurredAt'),
+    ('$source', '$matchedUsd', 10.00, 'USD', '$occurredAt'),
+    ('$source', '$discrepant', 21.00, 'ZAR', '$occurredAt'),
+    ('$source', '$referenceOnly', 9.00, 'USD', '$occurredAt');
+"@
+docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U atlasbank -d atlasbank -c $referenceSql
+```
 
-Retrieve a read-only summary for a reconciliation run with `GET /reconciliations/{runId}/report`. It returns the run ID and source, total ingested transaction count, counts for all four outcomes, and matched transaction counts and amount totals grouped separately by currency. Only matched transactions contribute to the financial totals; discrepant and unmatched records are excluded. A nonexistent run returns HTTP 404.
+Run reconciliation for that source, then retrieve its results and report:
+
+```powershell
+$run = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:5187/reconciliations -ContentType "application/json" -Body (@{ source = $source } | ConvertTo-Json)
+$run | Format-List
+Invoke-RestMethod "http://127.0.0.1:5187/reconciliations/$($run.runId)/results" | ConvertTo-Json -Depth 5
+Invoke-RestMethod "http://127.0.0.1:5187/reconciliations/$($run.runId)/report" | ConvertTo-Json -Depth 5
+```
+
+The run should contain two matches, one amount discrepancy, one unmatched ingested transaction, and one unmatched reference. The report includes matched totals of ZAR 125.75 and USD 10.00 separately; discrepant and unmatched records do not contribute.
+
+## Reconciliation rules
+
+Reference records are stored in `reference_transactions` without a foreign key to ingested transactions so they can be loaded independently. A candidate matches by the exact, case-sensitive `(source, source_transaction_id)` pair; amount, currency, and UTC occurrence time are compared exactly. Discrepant results identify differing attributes as `amount`, `currency`, and/or `occurred_at`; other outcomes return an empty discrepancy list. Reconciliation does not settle transactions.
+
+`GET /reconciliations/{runId}/results` returns traceable result IDs and outcomes. `GET /reconciliations/{runId}/report` returns the run ID and source, total ingested transaction count, counts for all four outcomes, and matched transaction counts and amount totals grouped by currency. Only matched transactions contribute to financial totals. A nonexistent run returns HTTP 404.
 
 ### Phase 3 completion
 
