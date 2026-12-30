@@ -70,6 +70,16 @@ Independent reference records are stored in `reference_transactions`, without a 
 
 Retrieve a read-only summary for a reconciliation run with `GET /reconciliations/{runId}/report`. It returns the run ID and source, total ingested transaction count, counts for all four outcomes, and matched transaction counts and amount totals grouped separately by currency. Only matched transactions contribute to the financial totals; discrepant and unmatched records are excluded. A nonexistent run returns HTTP 404.
 
+### Phase 3 completion
+
+**Status: Completed and verified**
+
+Phase 3 provides independent synthetic reference storage, source-scoped transaction matching, matched/discrepant/unmatched classifications, attribute-level discrepancy details, traceable reconciliation results, and read-only financial summaries with totals grouped by currency.
+
+Verification completed with 16 automated tests passing, a build with zero warnings and errors, and live HTTP/PostgreSQL checks. ZAR and USD totals remained separate, discrepant and unmatched transactions were excluded from matched totals, and existing database records were preserved.
+
+This demonstrates reconciliation against independent reference data and useful financial summaries without treating reconciliation as settlement.
+
 ## Build and test
 
 With PostgreSQL running, run:
