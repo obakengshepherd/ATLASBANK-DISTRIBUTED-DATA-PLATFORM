@@ -1,0 +1,167 @@
+using System.Net;
+using System.Net.Http.Json;
+using AtlasBank.Api.Contracts;
+using Dapper;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Npgsql;
+
+namespace AtlasBank.Api.Tests;
+
+[Collection("PostgreSQL integration")]
+public sealed class ReconciliationProcessingTests
+{
+    private const string DefaultTestConnectionString =
+        "Host=127.0.0.1;Port=5432;Database=atlasbank;Username=atlasbank;Password=atlasbank_dev";
+
+    [Fact]
+    public async Task Reconciliation_classifies_all_outcomes_and_returns_traceable_results()
+    {
+        var connectionString =
+            Environment.GetEnvironmentVariable("ATLASBANK_TEST_CONNECTION") ?? DefaultTestConnectionString;
+        using var factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
+            builder.UseSetting("ConnectionStrings:Postgres", connectionString));
+        using var client = factory.CreateClient();
+        await using var dataSource = NpgsqlDataSource.Create(connectionString);
+        await using var connection = await dataSource.OpenConnectionAsync();
+
+        var source = $"reconciliation-test-{Guid.NewGuid():N}";
+        var matchedId = "matched-" + Guid.NewGuid().ToString("N");
+        var amountDifferenceId = "amount-" + Guid.NewGuid().ToString("N");
+        var currencyDifferenceId = "currency-" + Guid.NewGuid().ToString("N");
+        var timestampDifferenceId = "timestamp-" + Guid.NewGuid().ToString("N");
+        var unmatchedIngestedId = "ingested-only-" + Guid.NewGuid().ToString("N");
+        var unmatchedReferenceId = "reference-only-" + Guid.NewGuid().ToString("N");
+
+        try
+        {
+            var ingestionRequest = new TransactionBatchRequest(
+                source,
+                [
+                    new TransactionRequest(matchedId, 11.25m, "ZAR", DateTimeOffset.Parse("2026-12-30T12:00:00Z")),
+                    new TransactionRequest(amountDifferenceId, 20m, "ZAR", DateTimeOffset.Parse("2026-12-30T12:00:00Z")),
+                    new TransactionRequest(currencyDifferenceId, 30m, "ZAR", DateTimeOffset.Parse("2026-12-30T12:00:00Z")),
+                    new TransactionRequest(timestampDifferenceId, 40m, "ZAR", DateTimeOffset.Parse("2026-12-30T12:00:00Z")),
+                    new TransactionRequest(unmatchedIngestedId, 50m, "ZAR", DateTimeOffset.Parse("2026-12-30T12:00:00Z"))
+                ]);
+            var ingestionResponse = await client.PostAsJsonAsync("/transactions/batches", ingestionRequest);
+            Assert.Equal(HttpStatusCode.Created, ingestionResponse.StatusCode);
+
+            await InsertReferenceAsync(
+                connection,
+                source,
+                matchedId,
+                11.25m,
+                "ZAR",
+                DateTimeOffset.Parse("2026-12-30T14:00:00+02:00"));
+            await InsertReferenceAsync(
+                connection,
+                source,
+                amountDifferenceId,
+                21m,
+                "ZAR",
+                DateTimeOffset.Parse("2026-12-30T12:00:00Z"));
+            await InsertReferenceAsync(
+                connection,
+                source,
+                currencyDifferenceId,
+                30m,
+                "USD",
+                DateTimeOffset.Parse("2026-12-30T12:00:00Z"));
+            await InsertReferenceAsync(
+                connection,
+                source,
+                timestampDifferenceId,
+                40m,
+                "ZAR",
+                DateTimeOffset.Parse("2026-12-30T12:00:01Z"));
+            await InsertReferenceAsync(
+                connection,
+                source,
+                unmatchedReferenceId,
+                60m,
+                "ZAR",
+                DateTimeOffset.Parse("2026-12-30T12:00:00Z"));
+
+            var runResponse = await client.PostAsJsonAsync(
+                "/reconciliations",
+                new ReconciliationRequest(source));
+            Assert.Equal(HttpStatusCode.OK, runResponse.StatusCode);
+            var run = await runResponse.Content.ReadFromJsonAsync<ReconciliationRunResponse>();
+            Assert.NotNull(run);
+            Assert.Equal(1, run.MatchedCount);
+            Assert.Equal(3, run.DiscrepantCount);
+            Assert.Equal(1, run.UnmatchedIngestedCount);
+            Assert.Equal(1, run.UnmatchedReferenceCount);
+
+            var resultsResponse = await client.GetAsync($"/reconciliations/{run.RunId}/results");
+            Assert.Equal(HttpStatusCode.OK, resultsResponse.StatusCode);
+            var resultSet = await resultsResponse.Content.ReadFromJsonAsync<ReconciliationResultsResponse>();
+            Assert.NotNull(resultSet);
+            Assert.Equal(source, resultSet.Source);
+            Assert.Equal(6, resultSet.Results.Count);
+
+            var resultsBySourceId = resultSet.Results.ToDictionary(result => result.SourceTransactionId);
+            Assert.Equal("matched", resultsBySourceId[matchedId].Outcome);
+            Assert.NotNull(resultsBySourceId[matchedId].TransactionRecordId);
+            Assert.NotNull(resultsBySourceId[matchedId].ReferenceTransactionId);
+            Assert.Empty(resultsBySourceId[matchedId].Discrepancies);
+
+            Assert.Equal("discrepant", resultsBySourceId[amountDifferenceId].Outcome);
+            Assert.Equal("discrepant", resultsBySourceId[currencyDifferenceId].Outcome);
+            Assert.Equal("discrepant", resultsBySourceId[timestampDifferenceId].Outcome);
+            Assert.NotNull(resultsBySourceId[amountDifferenceId].TransactionRecordId);
+            Assert.NotNull(resultsBySourceId[amountDifferenceId].ReferenceTransactionId);
+            Assert.Equal(["amount"], resultsBySourceId[amountDifferenceId].Discrepancies);
+            Assert.Equal(["currency"], resultsBySourceId[currencyDifferenceId].Discrepancies);
+            Assert.Equal(["occurred_at"], resultsBySourceId[timestampDifferenceId].Discrepancies);
+
+            Assert.Equal("unmatched_ingested", resultsBySourceId[unmatchedIngestedId].Outcome);
+            Assert.NotNull(resultsBySourceId[unmatchedIngestedId].TransactionRecordId);
+            Assert.Null(resultsBySourceId[unmatchedIngestedId].ReferenceTransactionId);
+            Assert.Empty(resultsBySourceId[unmatchedIngestedId].Discrepancies);
+
+            Assert.Equal("unmatched_reference", resultsBySourceId[unmatchedReferenceId].Outcome);
+            Assert.Null(resultsBySourceId[unmatchedReferenceId].TransactionRecordId);
+            Assert.NotNull(resultsBySourceId[unmatchedReferenceId].ReferenceTransactionId);
+            Assert.Empty(resultsBySourceId[unmatchedReferenceId].Discrepancies);
+
+            var missingRunResponse = await client.GetAsync($"/reconciliations/{long.MaxValue}/results");
+            Assert.Equal(HttpStatusCode.NotFound, missingRunResponse.StatusCode);
+        }
+        finally
+        {
+            await connection.ExecuteAsync(
+                "DELETE FROM reconciliation_runs WHERE source = @Source;",
+                new { Source = source });
+            await connection.ExecuteAsync(
+                "DELETE FROM reference_transactions WHERE source = @Source;",
+                new { Source = source });
+            await connection.ExecuteAsync(
+                "DELETE FROM transaction_batches WHERE source = @Source;",
+                new { Source = source });
+        }
+    }
+
+    private static Task<int> InsertReferenceAsync(
+        NpgsqlConnection connection,
+        string source,
+        string transactionId,
+        decimal amount,
+        string currency,
+        DateTimeOffset occurredAt) =>
+        connection.ExecuteAsync(
+            """
+            INSERT INTO reference_transactions
+                (source, source_transaction_id, amount, currency, occurred_at)
+            VALUES
+                (@Source, @TransactionId, @Amount, @Currency, @OccurredAt);
+            """,
+            new
+            {
+                Source = source,
+                TransactionId = transactionId,
+                Amount = amount,
+                Currency = currency,
+                OccurredAt = occurredAt.ToUniversalTime()
+            });
+}

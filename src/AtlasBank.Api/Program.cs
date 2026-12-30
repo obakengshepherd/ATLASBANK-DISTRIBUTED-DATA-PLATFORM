@@ -26,6 +26,7 @@ var app = builder.Build();
 
 app.MapHealthEndpoints();
 app.MapTransactionEndpoints();
+app.MapReconciliationEndpoints();
 
 app.Run();
 
