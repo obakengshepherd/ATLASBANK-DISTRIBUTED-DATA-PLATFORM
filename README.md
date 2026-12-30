@@ -68,6 +68,8 @@ PostgreSQL enforces required columns, batch/source consistency, and source-scope
 
 Independent reference records are stored in `reference_transactions`, without a foreign key to ingested transactions so references can be loaded independently. Start a source-scoped reconciliation with `POST /reconciliations` and retrieve traceable result IDs with `GET /reconciliations/{runId}/results`. A candidate matches by the exact, case-sensitive `(source, source_transaction_id)` pair; amount, currency, and UTC occurrence time are compared exactly. The operation records matched, discrepant, unmatched-ingested, and unmatched-reference outcomes. Discrepant results identify differing attributes as `amount`, `currency`, and/or `occurred_at`; other outcomes return an empty discrepancy list. Reconciliation does not settle transactions.
 
+Retrieve a read-only summary for a reconciliation run with `GET /reconciliations/{runId}/report`. It returns the run ID and source, total ingested transaction count, counts for all four outcomes, and matched transaction counts and amount totals grouped separately by currency. Only matched transactions contribute to the financial totals; discrepant and unmatched records are excluded. A nonexistent run returns HTTP 404.
+
 ## Build and test
 
 With PostgreSQL running, run:

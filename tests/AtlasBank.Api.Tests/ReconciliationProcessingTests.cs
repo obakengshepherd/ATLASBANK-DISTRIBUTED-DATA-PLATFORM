@@ -26,6 +26,7 @@ public sealed class ReconciliationProcessingTests
 
         var source = $"reconciliation-test-{Guid.NewGuid():N}";
         var matchedId = "matched-" + Guid.NewGuid().ToString("N");
+        var usdMatchedId = "usd-matched-" + Guid.NewGuid().ToString("N");
         var amountDifferenceId = "amount-" + Guid.NewGuid().ToString("N");
         var currencyDifferenceId = "currency-" + Guid.NewGuid().ToString("N");
         var timestampDifferenceId = "timestamp-" + Guid.NewGuid().ToString("N");
@@ -38,6 +39,7 @@ public sealed class ReconciliationProcessingTests
                 source,
                 [
                     new TransactionRequest(matchedId, 11.25m, "ZAR", DateTimeOffset.Parse("2026-12-30T12:00:00Z")),
+                    new TransactionRequest(usdMatchedId, 7.5m, "USD", DateTimeOffset.Parse("2026-12-30T12:00:00Z")),
                     new TransactionRequest(amountDifferenceId, 20m, "ZAR", DateTimeOffset.Parse("2026-12-30T12:00:00Z")),
                     new TransactionRequest(currencyDifferenceId, 30m, "ZAR", DateTimeOffset.Parse("2026-12-30T12:00:00Z")),
                     new TransactionRequest(timestampDifferenceId, 40m, "ZAR", DateTimeOffset.Parse("2026-12-30T12:00:00Z")),
@@ -53,6 +55,13 @@ public sealed class ReconciliationProcessingTests
                 11.25m,
                 "ZAR",
                 DateTimeOffset.Parse("2026-12-30T14:00:00+02:00"));
+            await InsertReferenceAsync(
+                connection,
+                source,
+                usdMatchedId,
+                7.5m,
+                "USD",
+                DateTimeOffset.Parse("2026-12-30T12:00:00Z"));
             await InsertReferenceAsync(
                 connection,
                 source,
@@ -88,7 +97,7 @@ public sealed class ReconciliationProcessingTests
             Assert.Equal(HttpStatusCode.OK, runResponse.StatusCode);
             var run = await runResponse.Content.ReadFromJsonAsync<ReconciliationRunResponse>();
             Assert.NotNull(run);
-            Assert.Equal(1, run.MatchedCount);
+            Assert.Equal(2, run.MatchedCount);
             Assert.Equal(3, run.DiscrepantCount);
             Assert.Equal(1, run.UnmatchedIngestedCount);
             Assert.Equal(1, run.UnmatchedReferenceCount);
@@ -98,13 +107,15 @@ public sealed class ReconciliationProcessingTests
             var resultSet = await resultsResponse.Content.ReadFromJsonAsync<ReconciliationResultsResponse>();
             Assert.NotNull(resultSet);
             Assert.Equal(source, resultSet.Source);
-            Assert.Equal(6, resultSet.Results.Count);
+            Assert.Equal(7, resultSet.Results.Count);
 
             var resultsBySourceId = resultSet.Results.ToDictionary(result => result.SourceTransactionId);
             Assert.Equal("matched", resultsBySourceId[matchedId].Outcome);
             Assert.NotNull(resultsBySourceId[matchedId].TransactionRecordId);
             Assert.NotNull(resultsBySourceId[matchedId].ReferenceTransactionId);
             Assert.Empty(resultsBySourceId[matchedId].Discrepancies);
+            Assert.Equal("matched", resultsBySourceId[usdMatchedId].Outcome);
+            Assert.Empty(resultsBySourceId[usdMatchedId].Discrepancies);
 
             Assert.Equal("discrepant", resultsBySourceId[amountDifferenceId].Outcome);
             Assert.Equal("discrepant", resultsBySourceId[currencyDifferenceId].Outcome);
@@ -127,6 +138,28 @@ public sealed class ReconciliationProcessingTests
 
             var missingRunResponse = await client.GetAsync($"/reconciliations/{long.MaxValue}/results");
             Assert.Equal(HttpStatusCode.NotFound, missingRunResponse.StatusCode);
+
+            var reportResponse = await client.GetAsync($"/reconciliations/{run.RunId}/report");
+            Assert.Equal(HttpStatusCode.OK, reportResponse.StatusCode);
+            var report = await reportResponse.Content.ReadFromJsonAsync<ReconciliationReportResponse>();
+            Assert.NotNull(report);
+            Assert.Equal(run.RunId, report.RunId);
+            Assert.Equal(source, report.Source);
+            Assert.Equal(6, report.TotalIngestedTransactions);
+            Assert.Equal(2, report.MatchedTransactionCount);
+            Assert.Equal(3, report.DiscrepantTransactionCount);
+            Assert.Equal(1, report.UnmatchedIngestedTransactionCount);
+            Assert.Equal(1, report.UnmatchedReferenceTransactionCount);
+
+            var totalsByCurrency = report.MatchedTotalsByCurrency.ToDictionary(total => total.Currency);
+            Assert.Equal(2, totalsByCurrency.Count);
+            Assert.Equal(1, totalsByCurrency["ZAR"].TransactionCount);
+            Assert.Equal(11.25m, totalsByCurrency["ZAR"].Amount);
+            Assert.Equal(1, totalsByCurrency["USD"].TransactionCount);
+            Assert.Equal(7.5m, totalsByCurrency["USD"].Amount);
+
+            var missingReportResponse = await client.GetAsync($"/reconciliations/{long.MaxValue}/report");
+            Assert.Equal(HttpStatusCode.NotFound, missingReportResponse.StatusCode);
         }
         finally
         {

@@ -204,6 +204,114 @@ public static class ReconciliationEndpoints
                 }
             });
 
+        endpoints.MapGet(
+            "/reconciliations/{runId:long}/report",
+            async (
+                long runId,
+                IServiceProvider services,
+                ILogger<Program> logger,
+                CancellationToken cancellationToken) =>
+            {
+                var dataSource = services.GetService<NpgsqlDataSource>();
+                if (dataSource is null)
+                {
+                    return Results.Problem(
+                        "Database connection is not configured.",
+                        statusCode: StatusCodes.Status503ServiceUnavailable);
+                }
+
+                try
+                {
+                    await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+                    var rows = (await connection.QueryAsync<ReconciliationReportRow>(
+                        new CommandDefinition(
+                            """
+                            SELECT
+                                run.id AS RunId,
+                                run.source AS Source,
+                                counts.total_ingested AS TotalIngestedTransactions,
+                                counts.matched AS MatchedTransactionCount,
+                                counts.discrepant AS DiscrepantTransactionCount,
+                                counts.unmatched_ingested AS UnmatchedIngestedTransactionCount,
+                                counts.unmatched_reference AS UnmatchedReferenceTransactionCount,
+                                totals.currency AS Currency,
+                                totals.transaction_count AS MatchedCurrencyTransactionCount,
+                                totals.amount AS MatchedCurrencyAmount
+                            FROM reconciliation_runs AS run
+                            CROSS JOIN LATERAL
+                            (
+                                SELECT
+                                    COUNT(*) FILTER (
+                                        WHERE outcome IN ('matched', 'discrepant', 'unmatched_ingested'))
+                                        AS total_ingested,
+                                    COUNT(*) FILTER (WHERE outcome = 'matched') AS matched,
+                                    COUNT(*) FILTER (WHERE outcome = 'discrepant') AS discrepant,
+                                    COUNT(*) FILTER (WHERE outcome = 'unmatched_ingested') AS unmatched_ingested,
+                                    COUNT(*) FILTER (WHERE outcome = 'unmatched_reference') AS unmatched_reference
+                                FROM reconciliation_results
+                                WHERE reconciliation_run_id = run.id
+                            ) AS counts
+                            LEFT JOIN LATERAL
+                            (
+                                SELECT
+                                    transaction.currency,
+                                    COUNT(*) AS transaction_count,
+                                    SUM(transaction.amount) AS amount
+                                FROM reconciliation_results AS result
+                                JOIN transaction_records AS transaction
+                                    ON transaction.id = result.transaction_record_id
+                                WHERE result.reconciliation_run_id = run.id
+                                  AND result.outcome = 'matched'
+                                GROUP BY transaction.currency
+                            ) AS totals ON TRUE
+                            WHERE run.id = @RunId
+                            ORDER BY totals.currency;
+                            """,
+                            new { RunId = runId },
+                            cancellationToken: cancellationToken))).ToArray();
+
+                    if (rows.Length == 0)
+                    {
+                        return Results.NotFound();
+                    }
+
+                    var summary = rows[0];
+                    var matchedTotalsByCurrency = rows
+                        .Where(row => row.Currency is not null)
+                        .Select(row => new MatchedCurrencyTotal(
+                            row.Currency!,
+                            row.MatchedCurrencyTransactionCount
+                                ?? throw new InvalidOperationException("Matched currency count is missing."),
+                            row.MatchedCurrencyAmount
+                                ?? throw new InvalidOperationException("Matched currency amount is missing.")))
+                        .ToArray();
+
+                    return Results.Ok(new ReconciliationReportResponse(
+                        summary.RunId,
+                        summary.Source,
+                        summary.TotalIngestedTransactions,
+                        summary.MatchedTransactionCount,
+                        summary.DiscrepantTransactionCount,
+                        summary.UnmatchedIngestedTransactionCount,
+                        summary.UnmatchedReferenceTransactionCount,
+                        matchedTotalsByCurrency));
+                }
+                catch (PostgresException exception)
+                {
+                    logger.LogError(exception, "Reconciliation report could not be generated.");
+                    return Results.Problem(
+                        "Reconciliation report could not be generated.",
+                        statusCode: StatusCodes.Status500InternalServerError);
+                }
+                catch (NpgsqlException exception)
+                {
+                    logger.LogError(exception, "Reconciliation report database operation failed.");
+                    return Results.Problem(
+                        "The database is unavailable.",
+                        statusCode: StatusCodes.Status503ServiceUnavailable);
+                }
+            });
+
         return endpoints;
     }
 
@@ -212,6 +320,18 @@ public static class ReconciliationEndpoints
         long DiscrepantCount,
         long UnmatchedIngestedCount,
         long UnmatchedReferenceCount);
+
+    private sealed record ReconciliationReportRow(
+        long RunId,
+        string Source,
+        long TotalIngestedTransactions,
+        long MatchedTransactionCount,
+        long DiscrepantTransactionCount,
+        long UnmatchedIngestedTransactionCount,
+        long UnmatchedReferenceTransactionCount,
+        string? Currency,
+        long? MatchedCurrencyTransactionCount,
+        decimal? MatchedCurrencyAmount);
 
     private sealed record ReconciliationResultRow(
         long ResultId,

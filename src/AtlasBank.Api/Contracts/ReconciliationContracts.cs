@@ -23,3 +23,18 @@ public sealed record ReconciliationResultsResponse(
     long RunId,
     string Source,
     IReadOnlyList<ReconciliationResultResponse> Results);
+
+public sealed record ReconciliationReportResponse(
+    long RunId,
+    string Source,
+    long TotalIngestedTransactions,
+    long MatchedTransactionCount,
+    long DiscrepantTransactionCount,
+    long UnmatchedIngestedTransactionCount,
+    long UnmatchedReferenceTransactionCount,
+    IReadOnlyList<MatchedCurrencyTotal> MatchedTotalsByCurrency);
+
+public sealed record MatchedCurrencyTotal(
+    string Currency,
+    long TransactionCount,
+    decimal Amount);
